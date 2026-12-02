@@ -389,6 +389,55 @@ exports.slowStock = async (req, res, next) => {
   }
 };
 
+// GET /api/reports/stock-runway?days=30 - how many days each product's stock
+// will last at the speed it sold over the last `days` days (14 to 90),
+// soonest first, with how many to order so it lasts 30 days.
+exports.stockRunway = async (req, res, next) => {
+  try {
+    const days = req.query.days === undefined ? 30 : Number(req.query.days);
+    if (!Number.isInteger(days) || days < 7 || days > 90) return res.status(400).json({ message: 'days must be a whole number from 7 to 90' });
+    const now = new Date();
+    const since = addDays(now, -days);
+
+    const rows = await sequelize.query(
+      `WITH sold AS (
+         SELECT si."productId", SUM(si."quantity") AS "units"
+         FROM "sale_items" si
+         JOIN "sales" s ON s.id = si."saleId"
+         WHERE s."shopId" = :shopId AND s."createdAt" >= :since
+         GROUP BY si."productId"
+       ),
+       returned AS (
+         SELECT ri."productId", SUM(ri."quantity") AS "units"
+         FROM "sale_return_items" ri
+         JOIN "sale_returns" r ON r.id = ri."returnId"
+         WHERE r."shopId" = :shopId AND r."createdAt" >= :since
+         GROUP BY ri."productId"
+       )
+       SELECT p.id, p.name, p.category, p.quantity, p."buyPrice", p."sellPrice", p."createdAt",
+              s."units" AS "sold", COALESCE(rt."units", 0) AS "returned"
+       FROM "products" p
+       JOIN sold s ON s."productId" = p.id
+       LEFT JOIN returned rt ON rt."productId" = p.id
+       WHERE p."shopId" = :shopId AND p."isActive" = true AND COALESCE(p."type", 'goods') = 'goods'`,
+      { replacements: { shopId: req.user.shopId, since }, type: sequelize.QueryTypes.SELECT }
+    );
+
+    const { buildRunway, summarise, COVER_DAYS } = require('../utils/stockRunway');
+    const items = buildRunway(rows, { days, now });
+    res.json({
+      days,
+      coverDays: COVER_DAYS,
+      ...summarise(items),
+      count: items.length,
+      items: items.slice(0, SLOW_STOCK_LIMIT),
+      truncated: items.length > SLOW_STOCK_LIMIT,
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
 exports.customerSales = async (req, res, next) => {
   try {
     const sales = await Sale.findAll({
