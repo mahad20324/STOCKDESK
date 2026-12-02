@@ -17,9 +17,11 @@ import { Alert, Badge, EmptyState, Field, Modal, Panel, PanelHeader, SkeletonRow
 const PAYMENT_TONES = { pending: 'warning', confirmed: 'success', rejected: 'danger' };
 const REQUEST_TONES = { open: 'warning', paid: 'success', cancelled: 'neutral' };
 
-function PlanFields({ config, value, onChange, withAmount = true }) {
+function PlanFields({ config, pricing, value, onChange, withAmount = true }) {
   const plan = config.plans.find((p) => p.key === value.plan) || config.plans[0];
-  const suggested = (plan?.price || 0) * (Number(value.months) || 1);
+  const monthly = pricing?.[plan?.key]?.monthly ?? plan?.price ?? 0;
+  const discounted = Boolean(pricing?.[plan?.key]?.discounted);
+  const suggested = monthly * (Number(value.months) || 1);
   return (
     <div className="grid grid-cols-2 gap-3">
       <Field label="Plan">
@@ -31,7 +33,7 @@ function PlanFields({ config, value, onChange, withAmount = true }) {
         <input type="number" min="1" max="24" value={value.months} onChange={(e) => onChange({ ...value, months: e.target.value })} className={fieldInput} />
       </Field>
       {withAmount ? (
-        <Field label="Amount" hint={`Plan price: ${money(suggested, config.currency)}`} className="col-span-2">
+        <Field label="Amount" hint={`${discounted ? `Branch price (${config.branchDiscountPercent ?? 25}% off)` : 'Plan price'}: ${money(suggested, config.currency)}. Leave blank to charge this.`} className="col-span-2">
           <input type="number" min="0" value={value.amount} placeholder={String(suggested)} onChange={(e) => onChange({ ...value, amount: e.target.value })} className={fieldInput} />
         </Field>
       ) : null}
@@ -205,7 +207,7 @@ export default function ShopSubscriptionPanel({ shopId, shopName, isActive, onAc
           </>
         )}>
           <div className="space-y-3">
-            <PlanFields config={config} value={form} onChange={setForm} />
+            <PlanFields config={config} pricing={data?.pricing} value={form} onChange={setForm} />
             <div className="grid grid-cols-2 gap-3">
               <Field label="Method">
                 <select value={form.method} onChange={(e) => setForm({ ...form, method: e.target.value })} className={fieldInput}>
@@ -238,7 +240,7 @@ export default function ShopSubscriptionPanel({ shopId, shopName, isActive, onAc
             </div>
           ) : (
             <div className="space-y-3">
-              <PlanFields config={config} value={form} onChange={setForm} />
+              <PlanFields config={config} pricing={data?.pricing} value={form} onChange={setForm} />
               <Field label="Due date (optional)"><input type="date" value={form.dueDate} onChange={(e) => setForm({ ...form, dueDate: e.target.value })} className={fieldInput} /></Field>
               <Field label="Message (optional)"><textarea rows={2} value={form.message} onChange={(e) => setForm({ ...form, message: e.target.value })} className={fieldInput} placeholder="Leave empty to use the standard message" /></Field>
               <label className="flex items-center gap-2 text-sm text-[var(--text-secondary)]"><input type="checkbox" checked={form.sendEmail} onChange={(e) => setForm({ ...form, sendEmail: e.target.checked })} />Email the owner{profile.ownerEmail ? ` (${profile.ownerEmail})` : ''}</label>

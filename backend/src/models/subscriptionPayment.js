@@ -68,6 +68,12 @@ SubscriptionPayment.init(
       type: DataTypes.DATE,
       allowNull: true,
     },
+    // Set when one payment covered several branches (one row each); they are
+    // confirmed or rejected together.
+    batchId: {
+      type: DataTypes.STRING(36),
+      allowNull: true,
+    },
     periodStart: {
       type: DataTypes.DATE,
       allowNull: true,

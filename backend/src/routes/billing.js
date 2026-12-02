@@ -8,6 +8,7 @@ const router = express.Router();
 router.use(authenticate);
 router.get('/status', billing.getStatus);
 router.get('/payments', authorize(['Admin']), billing.listPayments);
+router.post('/quote', authorize(['Admin']), billing.quote);
 router.post('/payments', authorize(['Admin']), billing.submitPayment);
 router.put('/profile', authorize(['Admin']), billing.updateProfile);
 router.get('/payments/:id/receipt.pdf', authorize(['Admin']), billing.myPaymentReceipt);

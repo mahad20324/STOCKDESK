@@ -85,7 +85,7 @@ export default function AddBranchModal({ organization, defaultPhone = '', onClos
           </p>
           <p>Sign in to it with the shop name <strong className="text-[var(--text-primary)]">{created.branch.name}</strong>, your username and your usual password, or switch to it from the branch menu at the top.</p>
           <p>Next: add this branch’s cashiers on its Team page. Staff only ever see their own branch.</p>
-          {trialEnd ? <p>The branch is free until {trialEnd}. After that it needs its own plan on its Billing page.</p> : null}
+          {trialEnd ? <p>The branch is free until {trialEnd}. After that it needs its own plan; while another branch is paid up it gets the extra-branch discount. You can pay for all your branches in one go on the Billing page.</p> : null}
           {switchError ? <Alert tone="danger">{switchError}</Alert> : null}
         </div>
         {dialog}
@@ -138,7 +138,7 @@ export default function AddBranchModal({ organization, defaultPhone = '', onClos
             hint="Currency, VAT, logo, receipt messages, discount limit and automatic emails."
           />
         </div>
-        <Alert>The new branch keeps its own sales, stock, expenses, till and cashiers. It starts on a free trial, then needs its own plan.</Alert>
+        <Alert>The new branch keeps its own sales, stock, expenses, till and cashiers. It starts on a free trial, then needs its own plan. Extra branches get a discount on the Billing page.</Alert>
         {error ? <Alert tone="danger">{error}</Alert> : null}
       </form>
     </Modal>

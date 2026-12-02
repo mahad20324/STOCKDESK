@@ -1,13 +1,15 @@
 // Builds StockDesk invoices and payment receipts for a shop as PDF buffers.
 
-const { Shop, User, SubscriptionPayment, PaymentRequest } = require('../models');
+const { Shop, SubscriptionPayment, PaymentRequest } = require('../models');
 const { getBillingConfig, findPlan } = require('../utils/subscription');
+const { quoteShop } = require('../utils/branchPricing');
+const { findBillingContact } = require('../utils/branches');
 const { generateBillingPdf } = require('../utils/billingPdf');
 
 const pad = (n) => String(n).padStart(6, '0');
 
 async function shopParty(shop) {
-  const owner = await User.findOne({ where: { shopId: shop.id, role: 'Admin' }, attributes: ['name', 'username', 'email'], order: [['createdAt', 'ASC']] });
+  const owner = await findBillingContact(shop.id);
   return {
     name: shop.name,
     owner: owner?.name || owner?.username || null,
@@ -17,30 +19,41 @@ async function shopParty(shop) {
   };
 }
 
-function planLine(config, planKey, months) {
+// The plan line, plus a discount line when the amount charged is below the
+// plan price (a branch discount, or a lower amount set by StockDesk), so the
+// document always adds up to what was charged.
+function planLine(config, planKey, months, { amount = null, isBranch = false } = {}) {
   const plan = findPlan(config, planKey) || findPlan(config, 'starter');
-  return {
-    plan,
-    item: {
-      description: `StockDesk ${plan?.name || 'plan'} plan`,
-      detail: `${months} month${months > 1 ? 's' : ''} · ${plan?.staffLimit ? `owner + ${plan.staffLimit} staff` : 'unlimited staff'}`,
-      quantity: months,
-      unitPrice: plan?.price || 0,
-    },
+  const item = {
+    description: `StockDesk ${plan?.name || 'plan'} plan`,
+    detail: `${months} month${months > 1 ? 's' : ''} · ${plan?.staffLimit ? `owner + ${plan.staffLimit} staff` : 'unlimited staff'}`,
+    quantity: months,
+    unitPrice: plan?.price || 0,
   };
+  const items = [item];
+  const full = item.quantity * item.unitPrice;
+  if (amount != null && Number(amount) < full) {
+    items.push({
+      description: isBranch ? 'Branch discount' : 'Discount',
+      detail: isBranch ? 'Extra branch of the same business' : null,
+      quantity: 1,
+      unitPrice: -(full - Number(amount)),
+    });
+  }
+  return { plan, item, items };
 }
 
 // Invoice for an existing payment request.
 async function invoiceForRequest(request, shop) {
   const config = await getBillingConfig();
-  const { item } = planLine(config, request.plan, request.months);
+  const { items } = planLine(config, request.plan, request.months, { amount: request.amount, isBranch: Boolean(shop.organizationId) });
   const pdf = await generateBillingPdf({
     type: 'invoice',
     number: `INV-${pad(request.id)}`,
     date: request.createdAt || new Date(),
     dueDate: request.dueDate || null,
     shop: await shopParty(shop),
-    items: [item],
+    items,
     amount: Number(request.amount),
     currency: config.currency,
     payTo: config.payTo,
@@ -54,7 +67,9 @@ async function invoiceForShop(shop, { months = 1 } = {}) {
   const open = await PaymentRequest.findOne({ where: { shopId: shop.id, status: 'open' }, order: [['createdAt', 'DESC']] });
   if (open) return invoiceForRequest(open, shop);
   const config = await getBillingConfig();
-  const { item } = planLine(config, shop.plan || 'starter', months);
+  const planKey = findPlan(config, shop.plan) ? shop.plan : 'starter';
+  const quote = await quoteShop({ shop, planKey, months, config });
+  const { items } = planLine(config, planKey, quote.months, { amount: quote.amount, isBranch: quote.discounted });
   const today = new Date();
   const number = `INV-S${shop.id}-${today.toISOString().slice(0, 10).replace(/-/g, '')}`;
   const pdf = await generateBillingPdf({
@@ -63,7 +78,8 @@ async function invoiceForShop(shop, { months = 1 } = {}) {
     date: today,
     dueDate: shop.paidUntil && new Date(shop.paidUntil) > today ? shop.paidUntil : shop.trialEndsAt && new Date(shop.trialEndsAt) > today ? shop.trialEndsAt : today,
     shop: await shopParty(shop),
-    items: [item],
+    items,
+    amount: quote.amount,
     currency: config.currency,
     payTo: config.payTo,
   });
@@ -73,13 +89,13 @@ async function invoiceForShop(shop, { months = 1 } = {}) {
 // Receipt for a confirmed payment.
 async function receiptForPayment(payment, shop) {
   const config = await getBillingConfig();
-  const { item } = planLine(config, payment.plan, payment.months);
+  const { items } = planLine(config, payment.plan, payment.months, { amount: payment.amount, isBranch: Boolean(shop.organizationId) });
   const pdf = await generateBillingPdf({
     type: 'receipt',
     number: `PAY-${pad(payment.id)}`,
     date: payment.reviewedAt || payment.createdAt || new Date(),
     shop: await shopParty(shop),
-    items: [item],
+    items,
     amount: Number(payment.amount),
     currency: config.currency,
     payment: {

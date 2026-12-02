@@ -11,12 +11,31 @@ import { getUser } from '../utils/auth';
 import { STATE_META, billingMessage, downloadCsv, fmtDate, messageKindFor, money, planName, whatsappLink } from '../utils/billing';
 import { Alert, Badge, EmptyState, Field, Modal, Panel, PanelHeader, SkeletonRows, StatGrid, StatTile, Toast, fieldInput, icons, statIcons } from '../components/ui';
 
+// Payments sent together for several branches share a batch id: show them
+// as one row, confirmed or rejected together.
+function groupPending(pending) {
+  const groups = [];
+  const byBatch = new Map();
+  for (const p of pending) {
+    if (p.batchId && byBatch.has(p.batchId)) {
+      byBatch.get(p.batchId).group.push(p);
+      continue;
+    }
+    const entry = { first: p, group: [p] };
+    if (p.batchId) byBatch.set(p.batchId, entry);
+    groups.push(entry);
+  }
+  return groups;
+}
+
 function RejectModal({ payment, currency, onCancel, onConfirm, busy }) {
   const [note, setNote] = useState('We could not find this transaction on our statement.');
   return (
     <Modal
-      title="Reject this payment?"
-      subtitle={`${payment.shop?.name}: ${money(payment.amount, currency)} · ${payment.reference || 'no transaction ID'}`}
+      title={payment.groupCount > 1 ? `Reject this payment for ${payment.groupCount} branches?` : 'Reject this payment?'}
+      subtitle={payment.groupCount > 1
+        ? `${money(payment.groupTotal, currency)} · ${payment.reference || 'no transaction ID'}`
+        : `${payment.shop?.name}: ${money(payment.amount, currency)} · ${payment.reference || 'no transaction ID'}`}
       onClose={onCancel}
       size="sm"
       footer={(
@@ -37,6 +56,8 @@ function SettingsPanel({ config, onSaved }) {
   const [form, setForm] = useState(() => ({
     trialDays: config.trialDays,
     graceDays: config.graceDays,
+    branchTrialDays: config.branchTrialDays ?? 14,
+    branchDiscountPercent: config.branchDiscountPercent ?? 25,
     supportWhatsapp: config.supportWhatsapp || '',
     payTo: { ...config.payTo },
     plans: config.plans.map((p) => ({ ...p })),
@@ -73,6 +94,8 @@ function SettingsPanel({ config, onSaved }) {
           <Field label="Payment instructions shops see" className="sm:col-span-2"><textarea value={form.payTo.instructions} onChange={(e) => setForm({ ...form, payTo: { ...form.payTo, instructions: e.target.value } })} rows={2} className={fieldInput} /></Field>
           <Field label="Free trial for new shops (days)"><input type="number" min="0" max="365" value={form.trialDays} onChange={(e) => setForm({ ...form, trialDays: e.target.value })} className={fieldInput} /></Field>
           <Field label="Grace period before read-only (days)"><input type="number" min="0" max="60" value={form.graceDays} onChange={(e) => setForm({ ...form, graceDays: e.target.value })} className={fieldInput} /></Field>
+          <Field label="Free trial for a new branch (days)" hint="When an owner opens another branch of their business"><input type="number" min="0" max="90" value={form.branchTrialDays} onChange={(e) => setForm({ ...form, branchTrialDays: e.target.value })} className={fieldInput} /></Field>
+          <Field label="Extra branch discount (%)" hint="Off every branch except the one on the dearest plan, rounded down to 500"><input type="number" min="0" max="90" value={form.branchDiscountPercent} onChange={(e) => setForm({ ...form, branchDiscountPercent: e.target.value })} className={fieldInput} /></Field>
         </div>
         <div>
           <p className="text-sm font-medium text-[var(--text-secondary)]">Plans</p>
@@ -123,7 +146,9 @@ export default function OwnerBilling() {
     setBusyId(p.id);
     try {
       const res = await confirmSubscriptionPayment(p.id);
-      flash(`${p.shop?.name} confirmed, paid until ${fmtDate(res.status?.paidUntil)}.`);
+      flash(res.payments?.length > 1
+        ? `${res.payments.length} branches confirmed.`
+        : `${p.shop?.name} confirmed, paid until ${fmtDate(res.status?.paidUntil)}.`);
       await load();
     } catch (err) {
       setError(err.message || 'Could not confirm.');
@@ -136,8 +161,8 @@ export default function OwnerBilling() {
     const p = rejecting;
     setBusyId(p.id);
     try {
-      await rejectSubscriptionPayment(p.id, note);
-      flash(`Payment from ${p.shop?.name} rejected.`);
+      const res = await rejectSubscriptionPayment(p.id, note);
+      flash(res.payments?.length > 1 ? `Payment for ${res.payments.length} branches rejected.` : `Payment from ${p.shop?.name} rejected.`);
       setRejecting(null);
       await load();
     } catch (err) {
@@ -229,7 +254,27 @@ export default function OwnerBilling() {
                 </tr>
               </thead>
               <tbody className="divide-y divide-[var(--border-default)]">
-                {data.pending.map((p) => (
+                {groupPending(data.pending).map(({ first: p, group }) => (group.length > 1 ? (
+                  <tr key={`batch-${p.batchId}`}>
+                    <td data-label="Shop" className="px-4 py-2.5">
+                      <span className="font-medium text-[var(--text-primary)]">{group.length} branches, one payment</span>
+                      {group.map((g) => (
+                        <Link key={g.id} to={`/app/shops/${g.shopId}`} className="block text-xs text-[var(--text-secondary)] hover:text-[var(--accent)]">{g.shop?.name}: {planName(config, g.plan)} · {money(g.amount, currency)}</Link>
+                      ))}
+                      {p.submittedBy ? <span className="block text-xs text-[var(--text-muted)]">by {p.submittedBy.name}</span> : null}
+                    </td>
+                    <td data-label="Plan" className="px-4 py-2.5">{p.months} mo each</td>
+                    <td data-label="Amount" className="num px-4 py-2.5 text-right font-semibold">{money(group.reduce((sum, g) => sum + g.amount, 0), currency)}</td>
+                    <td data-label="Transaction" className="px-4 py-2.5">{p.method}<span className="block font-mono text-xs text-[var(--text-muted)]">{p.reference || 'no ID'}{p.payerPhone ? ` · from ${p.payerPhone}` : ''}</span></td>
+                    <td data-label="Sent" className="whitespace-nowrap px-4 py-2.5 text-[var(--text-muted)]">{fmtDate(p.createdAt)}</td>
+                    <td data-label="Actions" className="px-4 py-2.5">
+                      <div className="flex justify-end gap-2">
+                        <button type="button" onClick={() => setRejecting({ ...p, groupCount: group.length, groupTotal: group.reduce((sum, g) => sum + g.amount, 0) })} disabled={busyId === p.id} className="app-btn-secondary rounded-lg border px-3 py-1.5 text-xs font-medium">Reject all</button>
+                        <button type="button" onClick={() => confirm(p)} disabled={busyId === p.id} className="app-btn-primary rounded-lg px-3 py-1.5 text-xs font-semibold disabled:opacity-60">{busyId === p.id ? 'Confirming…' : `Confirm all ${group.length}`}</button>
+                      </div>
+                    </td>
+                  </tr>
+                ) : (
                   <tr key={p.id}>
                     <td data-label="Shop" className="px-4 py-2.5"><Link to={`/app/shops/${p.shopId}`} className="font-medium text-[var(--text-primary)] hover:text-[var(--accent)]">{p.shop?.name}</Link>{p.submittedBy ? <span className="block text-xs text-[var(--text-muted)]">by {p.submittedBy.name}</span> : null}</td>
                     <td data-label="Plan" className="px-4 py-2.5">{planName(config, p.plan)} · {p.months} mo</td>
@@ -243,7 +288,7 @@ export default function OwnerBilling() {
                       </div>
                     </td>
                   </tr>
-                ))}
+                )))}
               </tbody>
             </table>
           </div>

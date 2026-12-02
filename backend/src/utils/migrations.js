@@ -226,6 +226,10 @@ const STATEMENTS = [
     name: 'index: one owner login per branch',
     sql: `CREATE UNIQUE INDEX IF NOT EXISTS "users_owner_org_shop_uq" ON "users" ("ownerOrgId", "shopId") WHERE "ownerOrgId" IS NOT NULL;`,
   },
+  // One Mobile Money payment covering several branches: one row per branch,
+  // sharing a batch id so they are confirmed or rejected together.
+  { name: 'subscription_payments.batchId', sql: `ALTER TABLE IF EXISTS "subscription_payments" ADD COLUMN IF NOT EXISTS "batchId" VARCHAR(36);` },
+  { name: 'index: payments by batch', sql: `CREATE INDEX IF NOT EXISTS "subscription_payments_batch_idx" ON "subscription_payments" ("batchId") WHERE "batchId" IS NOT NULL;` },
 ];
 
 async function runMigrations(sequelize) {
