@@ -438,6 +438,65 @@ exports.stockRunway = async (req, res, next) => {
   }
 };
 
+// GET /api/reports/below-cost?days=30 - sale lines in the last `days` days
+// (7 to 365) where the price paid, after any discount on the sale and less
+// returns, was below what the item cost, with the money lost and why.
+exports.belowCost = async (req, res, next) => {
+  try {
+    const days = req.query.days === undefined ? 30 : Number(req.query.days);
+    if (!Number.isInteger(days) || days < 7 || days > 365) return res.status(400).json({ message: 'days must be a whole number from 7 to 365' });
+    const since = addDays(new Date(), -days);
+
+    const rows = await sequelize.query(
+      `WITH recent AS (
+         SELECT s.id, s."createdAt", s.discount, s."priceTier", s."cashierId", s."customerId"
+         FROM "sales" s
+         WHERE s."shopId" = :shopId AND s."createdAt" >= :since
+       ),
+       subtotals AS (
+         SELECT si."saleId", SUM(si.price * si.quantity) AS "subtotal"
+         FROM "sale_items" si JOIN recent r ON r.id = si."saleId"
+         GROUP BY si."saleId"
+       ),
+       returned AS (
+         SELECT sr."saleId", ri."productId", SUM(ri.quantity) AS "units"
+         FROM "sale_return_items" ri
+         JOIN "sale_returns" sr ON sr.id = ri."returnId"
+         JOIN recent r ON r.id = sr."saleId"
+         GROUP BY sr."saleId", ri."productId"
+       )
+       SELECT r.id AS "saleId", rc."receiptNumber", r."createdAt", r."priceTier",
+              si."productId", p.name AS "productName", p.category,
+              si.quantity, COALESCE(rt.units, 0) AS "returned",
+              si.price, si."listPrice",
+              COALESCE(NULLIF(si."costOfGoods", 0), p."buyPrice", 0) AS "cost",
+              st.subtotal AS "saleSubtotal", COALESCE(r.discount, 0) AS "saleDiscount",
+              u.name AS "cashierName", c.name AS "customerName"
+       FROM recent r
+       JOIN "sale_items" si ON si."saleId" = r.id
+       JOIN subtotals st ON st."saleId" = r.id
+       LEFT JOIN "products" p ON p.id = si."productId"
+       LEFT JOIN returned rt ON rt."saleId" = r.id AND rt."productId" = si."productId"
+       LEFT JOIN "receipts" rc ON rc."saleId" = r.id
+       LEFT JOIN "users" u ON u.id = r."cashierId"
+       LEFT JOIN "customers" c ON c.id = r."customerId"
+       WHERE COALESCE(p."type", 'goods') = 'goods'`,
+      { replacements: { shopId: req.user.shopId, since }, type: sequelize.QueryTypes.SELECT }
+    );
+
+    const { findBelowCost, summariseBelowCost } = require('../utils/belowCost');
+    const lines = findBelowCost(rows);
+    res.json({
+      days,
+      ...summariseBelowCost(lines),
+      items: lines.slice(0, SLOW_STOCK_LIMIT),
+      truncated: lines.length > SLOW_STOCK_LIMIT,
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
 exports.customerSales = async (req, res, next) => {
   try {
     const sales = await Sale.findAll({
