@@ -14,6 +14,11 @@ router.get('/shops', adminController.getAllShops);
 router.get('/shops/:id', adminController.getShopDetail);
 router.delete('/shops/:id', adminController.deleteShop);
 
+// Branches: shops grouped under one business owner
+router.post('/shops/:id/branches', adminController.linkBranch);
+router.delete('/shops/:id/branches', adminController.unlinkBranch);
+router.put('/organizations/:id', adminController.renameOrganization);
+
 // Subscriptions and billing
 router.get('/billing', billing.adminOverview);
 router.put('/billing/config', billing.updateConfig);

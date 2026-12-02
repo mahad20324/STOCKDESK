@@ -10,6 +10,7 @@ const { generateUniqueShopSlug } = require('../utils/shop');
 const { sendVerificationEmail, sendPasswordResetEmail } = require('../services/emailService');
 const auditController = require('./auditController');
 const twoFactor = require('../services/twoFactor');
+const { syncOwnerLogins } = require('../utils/branches');
 
 function maskEmail(email) {
   const [local, domain] = email.split('@');
@@ -42,7 +43,7 @@ exports.login = async (req, res, next) => {
             [Op.iLike]: escapeLike(shopName),
           },
         },
-        attributes: ['id', 'name', 'slug'],
+        attributes: ['id', 'name', 'slug', 'organizationId'],
       });
 
       if (!shop) {
@@ -57,6 +58,21 @@ exports.login = async (req, res, next) => {
         user = await User.findOne({
           where: { shopId: shop.id, email: { [Op.iLike]: escapeLike(rawIdentifier) } },
         });
+      }
+      // A business owner may type the username or email of their login in
+      // another branch: sign them in to their login in this branch (all of
+      // them share one password).
+      if (!user && shop.organizationId) {
+        const linked = await User.findOne({
+          where: {
+            ownerOrgId: shop.organizationId,
+            [Op.or]: [{ username }, { email: { [Op.iLike]: escapeLike(rawIdentifier) } }],
+          },
+          attributes: ['id'],
+        });
+        if (linked) {
+          user = await User.findOne({ where: { shopId: shop.id, ownerOrgId: shop.organizationId } });
+        }
       }
     }
 
@@ -115,16 +131,15 @@ exports.login = async (req, res, next) => {
   }
 };
 
-// The signed-in response, after the password (and the code, if two-step
-// sign-in is on).
-async function sendSession(req, res, user, shop = null, details = {}) {
-  await auditController.logAction(user.id, user.shopId, 'LOGIN', 'USER', user.id, details, req);
+// The signed-in response body: a session token plus who is signed in. Used
+// after sign-in and when an owner switches branch.
+async function sessionBody(user, shop = null) {
   if (!user.isVerified) {
     // Legacy accounts created before email verification was introduced: allow
     // sign-in so the admin can add/verify their email from the Profile page.
     // New accounts never exist unverified (they are created only after the
     // verification link is clicked), so no new shop can sign in this way.
-    return res.status(200).json({
+    return {
       token: signToken(user),
       user: {
         id: user.id,
@@ -135,15 +150,16 @@ async function sendSession(req, res, user, shop = null, details = {}) {
         shopId: user.shopId,
         shop: null,
         isVerified: false,
+        isBusinessOwner: Boolean(user.ownerOrgId),
       },
-    });
+    };
   }
 
   if (!shop && user.shopId) {
     shop = await Shop.findByPk(user.shopId, { attributes: ['id', 'name', 'slug'] });
   }
 
-  res.json({
+  return {
     token: signToken(user),
     user: {
       id: user.id,
@@ -152,10 +168,18 @@ async function sendSession(req, res, user, shop = null, details = {}) {
       email: user.email,
       role: user.role,
       shopId: user.shopId,
-      shop,
+      shop: shop ? { id: shop.id, name: shop.name, slug: shop.slug } : null,
       isVerified: true,
+      isBusinessOwner: Boolean(user.ownerOrgId),
     },
-  });
+  };
+}
+
+// The signed-in response, after the password (and the code, if two-step
+// sign-in is on).
+async function sendSession(req, res, user, shop = null, details = {}) {
+  await auditController.logAction(user.id, user.shopId, 'LOGIN', 'USER', user.id, details, req);
+  res.status(200).json(await sessionBody(user, shop));
 }
 
 // POST /api/auth/login/2fa { challenge, code } - the second step. Wrong codes
@@ -191,6 +215,8 @@ exports.loginTwoFactor = async (req, res, next) => {
     }
 
     await user.update({ ...result.updates, failedLoginCount: 0, lockedUntil: null });
+    // A used code or recovery code is used up in every branch login too.
+    await syncOwnerLogins(user);
     await sendSession(req, res, user, null, { twoStep: result.via, ...(result.via === 'recovery' ? { recoveryCodesLeft: result.remaining } : {}) });
   } catch (error) {
     next(error);
@@ -562,6 +588,8 @@ exports.resetPassword = async (req, res, next) => {
       failedLoginCount: 0,
       lockedUntil: null,
     });
+    // A business owner's other branch logins take the new password too.
+    await syncOwnerLogins(user, { endSessions: true });
 
     res.json({ message: 'Password reset successfully. You can now sign in.' });
   } catch (error) {
@@ -606,3 +634,5 @@ exports.refreshToken = async (req, res, next) => {
     next(error);
   }
 };
+
+exports.sessionBody = sessionBody;

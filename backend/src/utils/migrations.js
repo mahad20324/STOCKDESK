@@ -218,6 +218,14 @@ const STATEMENTS = [
   { name: 'index: quotes by shop and date', sql: `CREATE INDEX IF NOT EXISTS "quotations_shop_created_idx" ON "quotations" ("shopId", "createdAt");` },
   // Optional product expiry dates.
   { name: 'products.expiryDate', sql: `ALTER TABLE IF EXISTS "products" ADD COLUMN IF NOT EXISTS "expiryDate" DATE;` },
+  // Branches: shops grouped under one business, and the owner's linked logins.
+  { name: 'shops.organizationId', sql: `ALTER TABLE IF EXISTS "shops" ADD COLUMN IF NOT EXISTS "organizationId" INTEGER;` },
+  { name: 'users.ownerOrgId', sql: `ALTER TABLE IF EXISTS "users" ADD COLUMN IF NOT EXISTS "ownerOrgId" INTEGER;` },
+  { name: 'index: shops by organization', sql: `CREATE INDEX IF NOT EXISTS "shops_organization_idx" ON "shops" ("organizationId") WHERE "organizationId" IS NOT NULL;` },
+  {
+    name: 'index: one owner login per branch',
+    sql: `CREATE UNIQUE INDEX IF NOT EXISTS "users_owner_org_shop_uq" ON "users" ("ownerOrgId", "shopId") WHERE "ownerOrgId" IS NOT NULL;`,
+  },
 ];
 
 async function runMigrations(sequelize) {

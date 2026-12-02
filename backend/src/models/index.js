@@ -30,6 +30,7 @@ const PlatformMessage = require('./platformMessage');
 const TillSession = require('./tillSession');
 const TillMovement = require('./tillMovement');
 const Quotation = require('./quotation');
+const Organization = require('./organization');
 const { backfillMissingUsernames, generateUniqueUsername } = require('../utils/username');
 const { generateUniqueShopSlug } = require('../utils/shop');
 
@@ -172,6 +173,11 @@ Shop.hasMany(PaymentRequest, { foreignKey: 'shopId', as: 'paymentRequests', onDe
 PaymentRequest.belongsTo(Shop, { foreignKey: 'shopId', as: 'shop', onDelete: 'CASCADE' });
 PaymentRequest.hasMany(SubscriptionPayment, { foreignKey: 'requestId', as: 'payments' });
 SubscriptionPayment.belongsTo(PaymentRequest, { foreignKey: 'requestId', as: 'request' });
+
+// Branches of one business. No database constraints: the column is added to
+// existing tables by utils/migrations.js, and a shop outlives its group.
+Organization.hasMany(Shop, { foreignKey: 'organizationId', as: 'shops', constraints: false });
+Shop.belongsTo(Organization, { foreignKey: 'organizationId', as: 'organization', constraints: false });
 
 async function findOrCreateLegacyShop() {
   let shop = await Shop.findOne({ where: { slug: 'stockdesk-shop' } });
@@ -334,5 +340,6 @@ module.exports = {
   TillSession,
   TillMovement,
   Quotation,
+  Organization,
   initAppData,
 };

@@ -4,6 +4,7 @@ import { fetchShopDetail, deleteShop } from '../utils/api';
 import useBodyScrollLock from '../hooks/useBodyScrollLock';
 import { Alert, Badge, EmptyState, Modal, Panel, PanelHeader, SkeletonRows, StatTile, fieldInput, icons } from '../components/ui';
 import ShopSubscriptionPanel from '../components/ShopSubscriptionPanel';
+import ShopBranchesPanel from '../components/ShopBranchesPanel';
 
 function relativeTime(value) {
   if (!value) return null;
@@ -17,6 +18,13 @@ function relativeTime(value) {
 function activityText(event) {
   if (event.action === 'LOGIN') return 'signed in';
   if (event.action === 'LOGOUT') return 'signed out';
+  if (event.action === 'SWITCH_BRANCH') {
+    let details = event.details || {};
+    if (typeof details === 'string') { try { details = JSON.parse(details); } catch { details = {}; } }
+    return details.to ? `switched to ${details.to}` : 'switched in from another branch';
+  }
+  if (event.action === 'LINK_BRANCH') return 'linked this shop as a branch';
+  if (event.action === 'UNLINK_BRANCH') return 'removed this shop from its branches';
   if (event.entityType === 'SALE' && event.action === 'CREATE') return `made a sale${event.entityId ? ` SD-${String(event.entityId).padStart(6, '0')}` : ''}`;
   if (event.entityType === 'CREDIT_PAYMENT') return 'received a credit payment';
   const verb = { CREATE: 'added', UPDATE: 'updated', DELETE: 'deleted' }[event.action] || event.action.toLowerCase();
@@ -166,6 +174,8 @@ export default function ShopDetail() {
       {error ? <Alert tone="danger">{error}</Alert> : null}
 
       <ShopSubscriptionPanel shopId={shop.id} shopName={shop.name} isActive={shop.isActive} onActiveChange={(value) => setShop((s) => ({ ...s, isActive: value }))} />
+
+      <ShopBranchesPanel shop={shop} onChange={(branchGroup) => setShop((s) => ({ ...s, branchGroup }))} />
 
       <section className="grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-6">
         <StatTile label="Team" value={(m.users || 0).toLocaleString()} />

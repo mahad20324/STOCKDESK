@@ -179,6 +179,12 @@ export const fetchPlatformDashboard = (days) => request(`/admin/dashboard${days 
 export const fetchPlatformShops = () => request('/admin/shops');
 export const fetchShopDetail = (id) => request(`/admin/shops/${id}`);
 export const deleteShop = (id) => request(`/admin/shops/${id}`, { method: 'DELETE' });
+export const linkBranch = (shopId, body) => request(`/admin/shops/${shopId}/branches`, { method: 'POST', body: JSON.stringify(body) });
+export const unlinkBranch = (shopId) => request(`/admin/shops/${shopId}/branches`, { method: 'DELETE' });
+export const renameOrganization = (id, name) => request(`/admin/organizations/${id}`, { method: 'PUT', body: JSON.stringify({ name }) });
+// Branches of a business, for its owner.
+export const fetchBranches = () => request('/branches');
+export const switchBranch = (shopId) => request('/branches/switch', { method: 'POST', body: JSON.stringify({ shopId }) });
 
 // Subscription billing (shop side)
 export const fetchBillingStatus = () => request('/billing/status');

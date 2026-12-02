@@ -43,6 +43,11 @@ function describe(log) {
   const currency = d.currency || '';
   if (log.action === 'LOGIN') return { text: 'signed in' };
   if (log.action === 'LOGOUT') return { text: 'signed out' };
+  if (log.action === 'SWITCH_BRANCH') {
+    return { text: d.to ? `switched to ${d.to}` : d.from ? `switched here from ${d.from}` : 'switched branch' };
+  }
+  if (log.action === 'LINK_BRANCH') return { text: 'linked this shop as a branch' };
+  if (log.action === 'UNLINK_BRANCH') return { text: 'removed this shop from its branches' };
   if (log.entityType === 'SALE' && log.action === 'CREATE') {
     const parts = [];
     if (d.total != null) parts.push(formatMoney(currency, d.total));

@@ -1,5 +1,6 @@
 const crypto = require('crypto');
 const bcrypt = require('bcryptjs');
+const { syncOwnerLogins } = require('../utils/branches');
 const {
   User,
   Shop,
@@ -130,6 +131,8 @@ exports.changePassword = async (req, res, next) => {
     // End every other session; this device gets a fresh token below.
     user.tokenVersion = (user.tokenVersion || 0) + 1;
     await user.save();
+    // A business owner's logins in the other branches take it too.
+    await syncOwnerLogins(user, { endSessions: true });
 
     res.json({ message: 'Password updated. Other devices have been signed out.', token: signToken(user) });
   } catch (error) {
@@ -145,6 +148,7 @@ exports.signOutEverywhere = async (req, res, next) => {
     if (!user) return res.status(404).json({ message: 'User not found' });
     user.tokenVersion = (user.tokenVersion || 0) + 1;
     await user.save();
+    await syncOwnerLogins(user, { endSessions: true });
     await auditController.logAction(user.id, user.shopId, 'SIGN_OUT_ALL', 'USER', user.id, {}, req);
     res.json({ message: 'Signed out on every device.' });
   } catch (error) {
@@ -363,6 +367,7 @@ exports.twoFactorSetup = async (req, res, next) => {
     if (twoFactor.isEnabled(user)) return res.status(409).json({ message: 'Two-step sign-in is already on.' });
     const secret = totp.generateSecret();
     await user.update({ totpPendingSecret: totp.encryptSecret(secret) });
+    await syncOwnerLogins(user);
     res.json({ secret, otpauthUrl: totp.otpauthUrl({ secret, account: user.email || user.username }) });
   } catch (error) {
     next(error);
@@ -387,6 +392,7 @@ exports.twoFactorEnable = async (req, res, next) => {
       totpLastStep: step,
       totpRecoveryCodes: hashes,
     });
+    await syncOwnerLogins(user);
     await auditController.logAction(user.id, user.shopId, 'TWO_STEP_ON', 'USER', user.id, {}, req);
     res.json({ recoveryCodes: codes });
   } catch (error) {
@@ -404,6 +410,7 @@ exports.twoFactorDisable = async (req, res, next) => {
     await confirmPassword(user, req.body.password);
     if (!twoFactor.checkSecondFactor(user, req.body.code)) return res.status(400).json({ message: 'That code is not right.' });
     await user.update({ totpSecret: null, totpPendingSecret: null, totpEnabledAt: null, totpLastStep: null, totpRecoveryCodes: null });
+    await syncOwnerLogins(user);
     await auditController.logAction(user.id, user.shopId, 'TWO_STEP_OFF', 'USER', user.id, {}, req);
     res.json({ message: 'Two-step sign-in is off.' });
   } catch (error) {
@@ -423,6 +430,7 @@ exports.twoFactorRecoveryCodes = async (req, res, next) => {
     if (!check) return res.status(400).json({ message: 'That code is not right.' });
     const { codes, hashes } = newRecoveryCodes();
     await user.update({ ...(check.via === 'app' ? check.updates : {}), totpRecoveryCodes: hashes });
+    await syncOwnerLogins(user);
     await auditController.logAction(user.id, user.shopId, 'TWO_STEP_NEW_CODES', 'USER', user.id, {}, req);
     res.json({ recoveryCodes: codes });
   } catch (error) {
