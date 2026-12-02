@@ -30,6 +30,7 @@ const icons = {
   billing: <Icon><rect x="2.5" y="5" width="19" height="14" rx="2" /><path d="M2.5 10h19M6.5 15h4" /></Icon>,
   settings: <Icon><circle cx="12" cy="12" r="3" /><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 0 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 0 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 0 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 0 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1Z" /></Icon>,
   profile: <Icon><circle cx="12" cy="12" r="9" /><circle cx="12" cy="10" r="3" /><path d="M6.2 18.4a7 7 0 0 1 11.6 0" /></Icon>,
+  transfers: <Icon><path d="M4 8h13l-3-3" /><path d="M20 16H7l3 3" /></Icon>,
   shops: <Icon><path d="M3 21h18" /><path d="M5 21V8l7-4 7 4v13" /><path d="M10 21v-4h4v4" /></Icon>,
 };
 
@@ -59,6 +60,8 @@ const shopSections = [
       { to: '/app/products', label: 'Products', icon: icons.products },
       { to: '/app/suppliers', label: 'Suppliers', icon: icons.suppliers, adminOnly: true },
       { to: '/app/stock-reconciliation', label: 'Stock count', icon: icons.stockCount, adminOnly: true },
+      // Shops that are branches of a business only.
+      { to: '/app/transfers', label: 'Transfers', icon: icons.transfers, adminOnly: true, branchOnly: true },
     ],
   },
   {
@@ -104,7 +107,9 @@ export default function Sidebar({ user: providedUser, isOpen = false, collapsed 
   const sections = (isSuperAdmin ? ownerSections : shopSections)
     .map((section) => ({
       ...section,
-      items: section.items.filter((item) => (!item.adminOnly || isAdmin) && (!item.ownerOnly || (isAdmin && user?.isBusinessOwner))),
+      items: section.items.filter((item) => (!item.adminOnly || isAdmin)
+        && (!item.ownerOnly || (isAdmin && user?.isBusinessOwner))
+        && (!item.branchOnly || Boolean(user?.isBusinessOwner || user?.shop?.organizationId))),
     }))
     .filter((section) => section.items.length > 0);
 

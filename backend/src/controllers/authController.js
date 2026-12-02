@@ -156,7 +156,7 @@ async function sessionBody(user, shop = null) {
   }
 
   if (!shop && user.shopId) {
-    shop = await Shop.findByPk(user.shopId, { attributes: ['id', 'name', 'slug'] });
+    shop = await Shop.findByPk(user.shopId, { attributes: ['id', 'name', 'slug', 'organizationId'] });
   }
 
   return {
@@ -168,7 +168,8 @@ async function sessionBody(user, shop = null) {
       email: user.email,
       role: user.role,
       shopId: user.shopId,
-      shop: shop ? { id: shop.id, name: shop.name, slug: shop.slug } : null,
+      // organizationId: the shop is a branch of a business (shows Transfers).
+      shop: shop ? { id: shop.id, name: shop.name, slug: shop.slug, organizationId: shop.organizationId || null } : null,
       isVerified: true,
       isBusinessOwner: Boolean(user.ownerOrgId),
     },

@@ -184,6 +184,13 @@ export const unlinkBranch = (shopId) => request(`/admin/shops/${shopId}/branches
 export const renameOrganization = (id, name) => request(`/admin/organizations/${id}`, { method: 'PUT', body: JSON.stringify({ name }) });
 // Branches of a business, for its owner.
 export const fetchBranches = () => request('/branches');
+// Stock moved between branches.
+export const fetchTransfers = (status = '') => request(`/transfers${status ? `?status=${status}` : ''}`);
+export const fetchTransferDestinations = () => request('/transfers/destinations');
+export const fetchDestinationProducts = (shopId) => request(`/transfers/destinations/${shopId}/products`);
+export const createTransfer = (body) => request('/transfers', { method: 'POST', body: JSON.stringify(body) });
+export const receiveTransfer = (id, body) => request(`/transfers/${id}/receive`, { method: 'POST', body: JSON.stringify(body) });
+export const cancelTransfer = (id) => request(`/transfers/${id}/cancel`, { method: 'POST', body: '{}' });
 export const fetchBranchOverview = (start, end) => request(`/branches/overview?start=${encodeURIComponent(start)}&end=${encodeURIComponent(end)}`);
 export const createBranch = (body) => request('/branches', { method: 'POST', body: JSON.stringify(body) });
 export const switchBranch = (shopId) => request('/branches/switch', { method: 'POST', body: JSON.stringify({ shopId }) });
