@@ -20,5 +20,6 @@ router.get('/payments', authorize(['Admin']), reportController.paymentsByMethod)
 // Valued at buy price, so admins only.
 router.get('/slow-stock', authorize(['Admin']), reportController.slowStock);
 router.get('/stock-runway', authorize(['Admin']), reportController.stockRunway);
+router.get('/below-cost', authorize(['Admin']), reportController.belowCost);
 
 module.exports = router;

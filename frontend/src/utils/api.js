@@ -347,6 +347,7 @@ export const fetchRangeReport = (start, end) => request(`/reports/range?start=${
 export const fetchPaymentsByMethod = (start, end = start) => request(`/reports/payments?start=${start}&end=${end}`);
 export const fetchSlowStock = (days = 60) => request(`/reports/slow-stock?days=${days}`);
 export const fetchStockRunway = (days = 30) => request(`/reports/stock-runway?days=${days}`);
+export const fetchBelowCost = (days = 30) => request(`/reports/below-cost?days=${days}`);
 export const fetchCustomerSales = (customerId) => request(`/reports/customer/${customerId}`);
 export const fetchExpenses = (start, end) => request(`/expenses${start && end ? `?start=${start}&end=${end}` : ''}`);
 export const createExpense = (body) => request('/expenses', { method: 'POST', body: JSON.stringify(body) });

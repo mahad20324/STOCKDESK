@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { fetchReports, fetchBestSelling, fetchCashierReport, fetchDashboardSummary, fetchSettings, fetchRangeReport, fetchPaymentsByMethod, fetchSlowStock, fetchStockRunway, fetchReturns, fetchSales, downloadReceipt, exportSalesRows } from '../utils/api';
+import { fetchReports, fetchBestSelling, fetchCashierReport, fetchDashboardSummary, fetchSettings, fetchRangeReport, fetchPaymentsByMethod, fetchSlowStock, fetchStockRunway, fetchBelowCost, fetchReturns, fetchSales, downloadReceipt, exportSalesRows } from '../utils/api';
 import { BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer, PieChart, Pie, Cell, CartesianGrid, AreaChart, Area, LineChart, Line, Legend } from 'recharts';
 import { formatMoney } from '../utils/format';
 import { tileEdge } from '../components/ui';
@@ -264,6 +264,131 @@ function RunwayCard({ currency }) {
             </button>
           ) : null}
           <p className="text-xs text-[var(--text-muted)]">A product added recently is measured from the day it was added. Products that did not sell in this time are under Slow-moving stock.</p>
+        </div>
+      )}
+    </SectionCard>
+  );
+}
+
+const BELOW_COST_REASONS = {
+  price_cut: { label: 'Price cut at the till', hint: 'Someone lowered the price below cost' },
+  listed_price: { label: 'Price set below cost', hint: 'The retail, wholesale or customer price is under cost: raise it' },
+  sale_discount: { label: 'Discount on the sale', hint: 'A discount on the whole sale took it under cost' },
+};
+
+// Sale lines where the shop got less than the item cost it, after any
+// discount on the whole sale and less returns, biggest loss first.
+function BelowCostCard({ currency }) {
+  const [days, setDays] = useState(30);
+  const [data, setData] = useState(null);
+  const [error, setError] = useState('');
+  const [loading, setLoading] = useState(true);
+  const [showAll, setShowAll] = useState(false);
+
+  useEffect(() => {
+    let cancelled = false;
+    setLoading(true);
+    setError('');
+    fetchBelowCost(days)
+      .then((result) => { if (!cancelled) setData(result); })
+      .catch((err) => { if (!cancelled) setError(err.message || 'Could not load sales below cost'); })
+      .finally(() => { if (!cancelled) setLoading(false); });
+    return () => { cancelled = true; };
+  }, [days]);
+
+  const items = data?.items || [];
+  const visible = showAll ? items : items.slice(0, 10);
+  const soldOn = (value) => new Date(value).toLocaleDateString(undefined, { day: 'numeric', month: 'short' });
+
+  return (
+    <SectionCard
+      title="Sold below cost"
+      subtitle={`Sales in the last ${days} days where you got less than the item cost you.`}
+      action={
+        <div role="group" aria-label="Sales from the last" className="flex shrink-0 rounded-full bg-[var(--surface-secondary)] p-0.5 text-[12px] font-semibold">
+          {[7, 30, 90].map((d) => (
+            <button
+              key={d}
+              type="button"
+              aria-pressed={days === d}
+              aria-label={`Last ${d} days`}
+              onClick={() => { setDays(d); setShowAll(false); }}
+              className={`rounded-full px-3 py-1 transition ${days === d ? 'bg-[var(--surface-primary)] text-[var(--text-primary)] shadow-sm' : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'}`}
+            >
+              {d}d
+            </button>
+          ))}
+        </div>
+      }
+    >
+      {error ? (
+        <p className="app-alert-danger rounded-lg px-3 py-2 text-sm" role="alert">{error}</p>
+      ) : !data ? (
+        <div className="h-40 animate-pulse rounded-xl bg-[var(--surface-secondary)]" />
+      ) : data.lines === 0 ? (
+        <EmptyState title="Nothing sold at a loss" message={`Every sale in the last ${days} days covered what the items cost you.`} />
+      ) : (
+        <div className={`space-y-4 transition-opacity ${loading ? 'opacity-50' : ''}`}>
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+            <div className="rounded-xl border border-[var(--border-default)] bg-[var(--surface-secondary)] p-4">
+              <p className="text-[10px] font-bold uppercase tracking-widest text-[var(--text-muted)]">Money lost</p>
+              <p className="num mt-2 text-xl font-bold text-[var(--danger)]">{formatMoney(currency, data.loss)}</p>
+              <p className="mt-1 text-xs text-[var(--text-muted)]">Below cost, on <span className="num">{data.sales.toLocaleString()}</span> sale{data.sales === 1 ? '' : 's'}</p>
+            </div>
+            <div className="rounded-xl border border-[var(--border-default)] bg-[var(--surface-secondary)] p-4">
+              <p className="text-[10px] font-bold uppercase tracking-widest text-[var(--text-muted)]">Products</p>
+              <p className="num mt-2 text-xl font-bold text-[var(--text-primary)]">{data.products.toLocaleString()}</p>
+              <p className="mt-1 truncate text-xs text-[var(--text-muted)]">{data.topProducts?.[0] ? `Most lost on ${data.topProducts[0].name}` : ''}</p>
+            </div>
+            <div className="rounded-xl border border-[var(--border-default)] bg-[var(--surface-secondary)] p-4">
+              <p className="text-[10px] font-bold uppercase tracking-widest text-[var(--text-muted)]">Why</p>
+              <ul className="mt-2 space-y-0.5 text-xs">
+                {Object.entries(BELOW_COST_REASONS).filter(([key]) => data.byReason?.[key] > 0).map(([key, r]) => (
+                  <li key={key} className="flex justify-between gap-2">
+                    <span className="text-[var(--text-secondary)]">{r.label}</span>
+                    <span className="num font-semibold text-[var(--text-primary)]">{formatMoney(currency, data.byReason[key])}</span>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          </div>
+          <div className="overflow-x-auto rounded-xl border border-[var(--border-default)]">
+            <table className="table-cards w-full text-sm">
+              <thead>
+                <tr className="border-b border-[var(--border-default)] bg-[var(--surface-secondary)]">
+                  {['Product', 'Sold', 'Paid each', 'Cost each', 'Lost', 'Why'].map((h, i) => (
+                    <th key={h} className={`px-4 py-2.5 text-xs font-medium text-[var(--text-muted)] ${i === 0 || i === 5 ? 'text-left' : 'text-right'}`}>{h}</th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-[var(--border-default)]">
+                {visible.map((item) => (
+                  <tr key={`${item.saleId}-${item.productId}`} className="transition hover:bg-[var(--surface-secondary)]">
+                    <td data-label="Product" className="px-4 py-2.5">
+                      <span className="block font-medium text-[var(--text-primary)]">{item.productName}</span>
+                      <span className="block text-[11px] text-[var(--text-muted)]">
+                        {[item.receiptNumber || `Sale ${item.saleId}`, soldOn(item.soldAt), item.cashier, item.customer].filter(Boolean).join(' · ')}
+                      </span>
+                    </td>
+                    <td data-label="Sold" className="num px-4 py-2.5 text-right text-[var(--text-secondary)]">{item.quantity.toLocaleString()}</td>
+                    <td data-label="Paid each" className="num px-4 py-2.5 text-right text-[var(--text-secondary)]">{formatMoney(currency, item.paid)}</td>
+                    <td data-label="Cost each" className="num px-4 py-2.5 text-right text-[var(--text-secondary)]">{formatMoney(currency, item.cost)}</td>
+                    <td data-label="Lost" className="num px-4 py-2.5 text-right font-semibold text-[var(--danger)]">{formatMoney(currency, item.loss)}</td>
+                    <td data-label="Why" className="px-4 py-2.5 text-[var(--text-secondary)]" title={BELOW_COST_REASONS[item.reason]?.hint}>
+                      {BELOW_COST_REASONS[item.reason]?.label || item.reason}
+                      {item.priceTier === 'wholesale' ? <span className="block text-[11px] text-[var(--text-muted)]">Wholesale sale</span> : null}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          {items.length > 10 ? (
+            <button type="button" onClick={() => setShowAll((v) => !v)} className="text-xs font-medium text-[var(--accent)] hover:underline">
+              {showAll ? 'Show the biggest 10' : `Show all ${items.length.toLocaleString()}`}
+            </button>
+          ) : null}
+          <p className="text-xs text-[var(--text-muted)]">“Paid each” is after any discount on the whole sale; returned items are left out. Cost is what the item cost when it was sold.</p>
         </div>
       )}
     </SectionCard>
@@ -879,6 +1004,7 @@ export default function Reports() {
 
           <RunwayCard currency={currency} />
           <SlowStockCard currency={currency} />
+          <BelowCostCard currency={currency} />
         </>
       )}
 
