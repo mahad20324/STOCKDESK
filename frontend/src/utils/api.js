@@ -191,6 +191,7 @@ export const fetchDestinationProducts = (shopId) => request(`/transfers/destinat
 export const createTransfer = (body) => request('/transfers', { method: 'POST', body: JSON.stringify(body) });
 export const receiveTransfer = (id, body) => request(`/transfers/${id}/receive`, { method: 'POST', body: JSON.stringify(body) });
 export const cancelTransfer = (id) => request(`/transfers/${id}/cancel`, { method: 'POST', body: '{}' });
+export const fetchBranchStock = (q) => request(`/branches/stock?q=${encodeURIComponent(q)}`);
 export const fetchBranchOverview = (start, end) => request(`/branches/overview?start=${encodeURIComponent(start)}&end=${encodeURIComponent(end)}`);
 export const createBranch = (body) => request('/branches', { method: 'POST', body: JSON.stringify(body) });
 export const switchBranch = (shopId) => request('/branches/switch', { method: 'POST', body: JSON.stringify({ shopId }) });

@@ -5,7 +5,8 @@ import { getUser } from '../utils/auth';
 import useBodyScrollLock from '../hooks/useBodyScrollLock';
 import ConfirmDialog from '../components/ConfirmDialog';
 import { formatMoney, formatCompactMoney, formatAmount } from '../utils/format';
-import { StatTile, statIcons } from '../components/ui';
+import { Modal as WideModal, StatTile, statIcons } from '../components/ui';
+import BranchStockLookup from '../components/BranchStockLookup';
 import ImportDialog from '../components/ImportDialog';
 import ExcelMenu from '../components/ExcelMenu';
 import { importProducts } from '../utils/api';
@@ -154,12 +155,14 @@ export default function Products() {
   const [stockHistory, setStockHistory] = useState([]);
   const [historyLoading, setHistoryLoading] = useState(false);
   const [restockCategoryModal, setRestockCategoryModal] = useState(false);
+  // Business owners: the same products' stock in their other branches.
+  const [branchLookup, setBranchLookup] = useState(false);
   const [restockCategoryForm, setRestockCategoryForm] = useState({ category: '', quantity: '', costPrice: '', supplier: '', notes: '' });
   const [restockCategoryMessage, setRestockCategoryMessage] = useState('');
   const [deleteTarget, setDeleteTarget] = useState(null);
   const [importOpen, setImportOpen] = useState(false);
 
-  useBodyScrollLock(Boolean(restockmodal) || restockCategoryModal || Boolean(deleteTarget) || drawerOpen || importOpen);
+  useBodyScrollLock(Boolean(restockmodal) || restockCategoryModal || Boolean(deleteTarget) || drawerOpen || importOpen || branchLookup);
 
   const exportProducts = () => downloadWorkbook(`products-${fileDate()}.xlsx`, [{
     name: 'Products',
@@ -448,6 +451,11 @@ export default function Products() {
                 </button>
               ))}
             </div>
+            {isAdmin && getUser()?.isBusinessOwner ? (
+              <button type="button" onClick={() => setBranchLookup(true)} className="app-btn-secondary hidden rounded-lg border px-3 py-2 text-sm font-medium sm:inline-flex">
+                Other branches
+              </button>
+            ) : null}
             {isAdmin ? (
               <>
                 <button type="button" onClick={openRestockCategory} className="app-btn-secondary hidden rounded-lg border px-3 py-2 text-sm font-medium sm:inline-flex">
@@ -829,6 +837,12 @@ export default function Products() {
           {toast}
         </div>
       ) : null}
+      {branchLookup ? (
+        <WideModal title="Stock in all branches" subtitle="How many of each product every branch has right now." onClose={() => setBranchLookup(false)} size="lg">
+          <BranchStockLookup initialQuery={search} autoFocus />
+        </WideModal>
+      ) : null}
+
       {importOpen ? (
         <ImportDialog
           title="Import products"

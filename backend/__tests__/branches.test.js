@@ -431,3 +431,48 @@ describe('POST /api/branches (owner opens a new branch)', () => {
     expect(Shop.create.mock.calls[0][0].organizationId).toBe(7);
   });
 });
+
+describe('stock across branches', () => {
+  const { groupAcrossBranches } = require('../src/utils/branchStock');
+  const shops = [{ id: 10, name: 'Ntinda' }, { id: 20, name: 'Wandegeya' }];
+
+  it('puts the same product from each branch on one row, by SKU or name', () => {
+    const rows = groupAcrossBranches([
+      { id: 1, shopId: 10, name: 'Sugar 1kg', sku: 'SUG1', quantity: 12, lowStock: 5, sellPrice: '5000' },
+      { id: 2, shopId: 20, name: 'Sugar (1kg)', sku: 'sug1', quantity: 2, lowStock: 5, sellPrice: '5200' },
+      { id: 3, shopId: 10, name: 'Salt', sku: null, quantity: 0, lowStock: 5 },
+      { id: 4, shopId: 20, name: 'salt ', sku: 'SLT', quantity: 30, lowStock: 5 },
+      { id: 5, shopId: 20, name: 'Rice', sku: null, quantity: 7, lowStock: 5 },
+    ], shops);
+    expect(rows.map((r) => r.name)).toEqual(['Rice', 'Salt', 'Sugar 1kg']);
+    const sugar = rows.find((r) => r.sku === 'SUG1');
+    expect(sugar.branches.map((b) => b && [b.shopId, b.quantity, b.level])).toEqual([[10, 12, 'ok'], [20, 2, 'low']]);
+    expect(sugar.total).toBe(14);
+    const salt = rows.find((r) => r.name.toLowerCase().startsWith('salt'));
+    expect(salt.branches.map((b) => b && b.level)).toEqual(['out', 'ok']);
+    const rice = rows.find((r) => r.name === 'Rice');
+    expect(rice.branches[0]).toBeNull();
+  });
+
+  it('GET /api/branches/stock is for the owner and needs a search', async () => {
+    let res = await request(app).get('/api/branches/stock?q=sugar').set('Authorization', `Bearer ${tokenFor(MANAGER)}`);
+    expect(res.status).toBe(403);
+    res = await request(app).get('/api/branches/stock?q=s').set('Authorization', `Bearer ${tokenFor(OWNER_A)}`);
+    expect(res.status).toBe(400);
+  });
+
+  it('searches only the owner’s branches, current branch first', async () => {
+    const { Product } = require('../src/models');
+    Shop.findAll.mockResolvedValue([{ id: 20, name: 'Wandegeya' }, { id: 10, name: 'Ntinda' }]);
+    Product.findAll.mockResolvedValueOnce([
+      { id: 1, shopId: 10, name: 'Sugar', sku: null, quantity: 3, lowStock: 5 },
+      { id: 2, shopId: 20, name: 'Sugar', sku: null, quantity: 9, lowStock: 5 },
+    ]);
+    const res = await request(app).get('/api/branches/stock?q=sug').set('Authorization', `Bearer ${tokenFor(OWNER_A)}`);
+    expect(res.status).toBe(200);
+    expect(Shop.findAll.mock.calls[0][0].where).toEqual({ organizationId: 7 });
+    expect(Product.findAll.mock.calls[0][0].where.shopId).toBeDefined();
+    expect(res.body.branches.map((b) => b.id)).toEqual([10, 20]);
+    expect(res.body.products[0].branches.map((b) => b.quantity)).toEqual([3, 9]);
+  });
+});

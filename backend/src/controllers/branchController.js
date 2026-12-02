@@ -1,5 +1,5 @@
 const { Op } = require('sequelize');
-const { Shop, User, Organization, Expense, Setting, sequelize } = require('../models');
+const { Shop, User, Organization, Expense, Setting, Product, sequelize } = require('../models');
 const { listBranches, canAddBranch, createBranch } = require('../utils/branches');
 const { getShopStatus } = require('../utils/subscription');
 const { getMetricsForRange, startOfDay, endOfDay } = require('../utils/businessMetrics');
@@ -75,6 +75,46 @@ exports.create = async (req, res, next) => {
     });
   } catch (error) {
     if (error.status) return res.status(error.status).json({ message: error.message });
+    next(error);
+  }
+};
+
+// GET /api/branches/stock?q=sugar - where a product is in stock across the
+// owner's branches: one row per product, a quantity per branch.
+exports.stock = async (req, res, next) => {
+  try {
+    const organizationId = req.user.ownerOrgId;
+    if (!organizationId) return res.status(403).json({ message: 'Only the business owner can see stock across branches.' });
+    const q = String(req.query.q || '').trim().slice(0, 80);
+    if (q.length < 2) return res.status(400).json({ message: 'Type at least 2 letters to search.' });
+
+    const shops = await listBranches(organizationId);
+    // The branch the owner is in comes first, the rest by name.
+    const ordered = [...shops].sort((a, b) => (b.id === req.user.shopId) - (a.id === req.user.shopId));
+    const { escapeLike } = require('../utils/sql');
+    const { groupAcrossBranches } = require('../utils/branchStock');
+    const like = { [Op.iLike]: `%${escapeLike(q)}%` };
+    const products = await Product.findAll({
+      where: {
+        shopId: { [Op.in]: ordered.map((s) => s.id) },
+        isActive: true,
+        [Op.and]: [
+          { [Op.or]: [{ type: 'goods' }, { type: null }] },
+          { [Op.or]: [{ name: like }, { sku: like }] },
+        ],
+      },
+      attributes: ['id', 'shopId', 'name', 'sku', 'category', 'quantity', 'sellPrice', 'lowStock'],
+      order: [['name', 'ASC']],
+      limit: 1000,
+      raw: true,
+    });
+    const rows = groupAcrossBranches(products, ordered);
+    res.json({
+      branches: ordered.map((s) => ({ id: s.id, name: s.name, current: s.id === req.user.shopId })),
+      products: rows.slice(0, 100),
+      more: rows.length > 100,
+    });
+  } catch (error) {
     next(error);
   }
 };
