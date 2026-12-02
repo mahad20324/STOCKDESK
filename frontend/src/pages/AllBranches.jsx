@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { CartesianGrid, Customized, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import { Alert, Badge, EmptyState, Panel, PanelHeader, SkeletonRows, StatGrid, StatTile, Tabs, Toast, fieldInput } from '../components/ui';
 import AddBranchModal from '../components/AddBranchModal';
+import BranchStockLookup from '../components/BranchStockLookup';
 import useBranchSwitch from '../hooks/useBranchSwitch';
 import { fetchBranchOverview } from '../utils/api';
 import { formatCompactMoney, formatMoney, formatNumber } from '../utils/format';
@@ -424,6 +425,13 @@ export default function AllBranches() {
                   </tr>
                 </tfoot>
               </table>
+            </div>
+          </Panel>
+
+          <Panel>
+            <PanelHeader title="Find a product in every branch" description="See how many each branch has before a customer leaves empty-handed, or before you send stock." />
+            <div className="px-5 pb-5">
+              <BranchStockLookup />
             </div>
           </Panel>
         </div>
