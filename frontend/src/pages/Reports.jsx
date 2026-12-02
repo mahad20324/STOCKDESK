@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { fetchReports, fetchBestSelling, fetchCashierReport, fetchDashboardSummary, fetchSettings, fetchRangeReport, fetchPaymentsByMethod, fetchSlowStock, fetchReturns, fetchSales, downloadReceipt, exportSalesRows } from '../utils/api';
+import { fetchReports, fetchBestSelling, fetchCashierReport, fetchDashboardSummary, fetchSettings, fetchRangeReport, fetchPaymentsByMethod, fetchSlowStock, fetchStockRunway, fetchReturns, fetchSales, downloadReceipt, exportSalesRows } from '../utils/api';
 import { BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer, PieChart, Pie, Cell, CartesianGrid, AreaChart, Area, LineChart, Line, Legend } from 'recharts';
 import { formatMoney } from '../utils/format';
 import { tileEdge } from '../components/ui';
@@ -139,6 +139,137 @@ function daysAgo(value) {
 
 // Stock on the shelf that hasn't sold in 30, 60 or 90 days, most money tied
 // up first, so owners know what to discount or stop ordering.
+// How long stock lasts at the speed it has been selling. Speed comes from the
+// chosen window (net of returns); new products are measured from the day
+// they were added. Soonest to run out first.
+function RunwayCard({ currency }) {
+  const [days, setDays] = useState(30);
+  const [data, setData] = useState(null);
+  const [error, setError] = useState('');
+  const [loading, setLoading] = useState(true);
+  const [showAll, setShowAll] = useState(false);
+
+  useEffect(() => {
+    let cancelled = false;
+    setLoading(true);
+    setError('');
+    fetchStockRunway(days)
+      .then((result) => { if (!cancelled) setData(result); })
+      .catch((err) => { if (!cancelled) setError(err.message || 'Could not work out days of stock left'); })
+      .finally(() => { if (!cancelled) setLoading(false); });
+    return () => { cancelled = true; };
+  }, [days]);
+
+  const items = data?.items || [];
+  const visible = showAll ? items : items.slice(0, 10);
+  const leftLabel = (item) => {
+    if (item.quantity <= 0) return 'Out now';
+    if (item.daysLeft === 0) return 'Today';
+    return item.daysLeft === 1 ? '1 day' : `${item.daysLeft.toLocaleString()} days`;
+  };
+  const leftTone = (item) => {
+    if (item.daysLeft <= 7) return 'text-[var(--danger)]';
+    if (item.daysLeft <= 14) return 'text-amber-700 dark:text-amber-300';
+    return 'text-[var(--text-primary)]';
+  };
+  const runsOut = (item) => {
+    if (!item.runsOutOn) return '-';
+    const date = new Date(item.runsOutOn);
+    const sameYear = date.getFullYear() === new Date().getFullYear();
+    return date.toLocaleDateString(undefined, sameYear ? { weekday: 'short', day: 'numeric', month: 'short' } : { day: 'numeric', month: 'short', year: 'numeric' });
+  };
+
+  return (
+    <SectionCard
+      title="Running out soon"
+      subtitle={`Days of stock left at the speed each product sold in the last ${days} days.`}
+      action={
+        <div role="group" aria-label="Selling speed from the last" className="flex shrink-0 rounded-full bg-[var(--surface-secondary)] p-0.5 text-[12px] font-semibold">
+          {[14, 30, 60].map((d) => (
+            <button
+              key={d}
+              type="button"
+              aria-pressed={days === d}
+              aria-label={`Based on the last ${d} days`}
+              onClick={() => { setDays(d); setShowAll(false); }}
+              className={`rounded-full px-3 py-1 transition ${days === d ? 'bg-[var(--surface-primary)] text-[var(--text-primary)] shadow-sm' : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'}`}
+            >
+              {d}d
+            </button>
+          ))}
+        </div>
+      }
+    >
+      {error ? (
+        <p className="app-alert-danger rounded-lg px-3 py-2 text-sm" role="alert">{error}</p>
+      ) : !data ? (
+        <div className="h-40 animate-pulse rounded-xl bg-[var(--surface-secondary)]" />
+      ) : data.count === 0 ? (
+        <EmptyState title="No sales to measure yet" message={`Nothing sold in the last ${days} days, so there is no selling speed to work from.`} />
+      ) : (
+        <div className={`space-y-4 transition-opacity ${loading ? 'opacity-50' : ''}`}>
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+            <div className="rounded-xl border border-[var(--border-default)] bg-[var(--surface-secondary)] p-4">
+              <p className="text-[10px] font-bold uppercase tracking-widest text-[var(--text-muted)]">Out within a week</p>
+              <p className="num mt-2 text-xl font-bold text-[var(--text-primary)]">{data.within7.toLocaleString()}</p>
+              <p className="mt-1 text-xs text-[var(--text-muted)]">{data.out ? `${data.out.toLocaleString()} already out and still asked for` : 'None out of stock yet'}</p>
+            </div>
+            <div className="rounded-xl border border-[var(--border-default)] bg-[var(--surface-secondary)] p-4">
+              <p className="text-[10px] font-bold uppercase tracking-widest text-[var(--text-muted)]">Out within 2 weeks</p>
+              <p className="num mt-2 text-xl font-bold text-[var(--text-primary)]">{data.within14.toLocaleString()}</p>
+              <p className="mt-1 text-xs text-[var(--text-muted)]">of {data.count.toLocaleString()} products selling</p>
+            </div>
+            <div className="rounded-xl border border-[var(--border-default)] bg-[var(--surface-secondary)] p-4">
+              <p className="text-[10px] font-bold uppercase tracking-widest text-[var(--text-muted)]">To restock those</p>
+              <p className="num mt-2 text-xl font-bold text-[var(--text-primary)]">{formatMoney(currency, data.reorderCost)}</p>
+              <p className="mt-1 text-xs text-[var(--text-muted)]"><span className="num">{data.reorderUnits.toLocaleString()}</span> units at cost, to last {data.coverDays} days</p>
+            </div>
+          </div>
+          <div className="overflow-x-auto rounded-xl border border-[var(--border-default)]">
+            <table className="table-cards w-full text-sm">
+              <thead>
+                <tr className="border-b border-[var(--border-default)] bg-[var(--surface-secondary)]">
+                  {['Product', 'In stock', 'Sells a day', 'Days left', 'Runs out', `Order for ${data.coverDays} days`].map((h, i) => (
+                    <th key={h} className={`px-4 py-2.5 text-xs font-medium text-[var(--text-muted)] ${i === 0 || i === 4 ? 'text-left' : 'text-right'}`}>{h}</th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-[var(--border-default)]">
+                {visible.map((item) => (
+                  <tr key={item.id} className="transition hover:bg-[var(--surface-secondary)]">
+                    <td data-label="Product" className="px-4 py-2.5">
+                      <span className="block font-medium text-[var(--text-primary)]">{item.name}</span>
+                      {item.category ? <span className="block text-[11px] text-[var(--text-muted)]">{item.category}</span> : null}
+                    </td>
+                    <td data-label="In stock" className="num px-4 py-2.5 text-right text-[var(--text-secondary)]">{item.quantity.toLocaleString()}</td>
+                    <td data-label="Sells a day" className="num px-4 py-2.5 text-right text-[var(--text-secondary)]">{item.perDay.toLocaleString()}</td>
+                    <td data-label="Days left" className={`num px-4 py-2.5 text-right font-semibold ${leftTone(item)}`}>{leftLabel(item)}</td>
+                    <td data-label="Runs out" className="whitespace-nowrap px-4 py-2.5 text-[var(--text-muted)]">{runsOut(item)}</td>
+                    <td data-label={`Order for ${data.coverDays} days`} className="num px-4 py-2.5 text-right">
+                      {item.reorder > 0 ? (
+                        <>
+                          <span className="font-medium text-[var(--text-primary)]">{item.reorder.toLocaleString()}</span>
+                          <span className="block text-[11px] text-[var(--text-muted)]">{formatMoney(currency, item.reorderCost)}</span>
+                        </>
+                      ) : <span className="text-[var(--text-muted)]">Enough</span>}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          {items.length > 10 ? (
+            <button type="button" onClick={() => setShowAll((v) => !v)} className="text-xs font-medium text-[var(--accent)] hover:underline">
+              {showAll ? 'Show the first 10' : `Show all ${items.length.toLocaleString()}`}
+            </button>
+          ) : null}
+          <p className="text-xs text-[var(--text-muted)]">A product added recently is measured from the day it was added. Products that did not sell in this time are under Slow-moving stock.</p>
+        </div>
+      )}
+    </SectionCard>
+  );
+}
+
 function SlowStockCard({ currency }) {
   const [days, setDays] = useState(60);
   const [data, setData] = useState(null);
@@ -746,6 +877,7 @@ export default function Reports() {
             </SectionCard>
           )}
 
+          <RunwayCard currency={currency} />
           <SlowStockCard currency={currency} />
         </>
       )}
