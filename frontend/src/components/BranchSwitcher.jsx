@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Toast } from './ui';
+import { BRANCHES_CHANGED } from './AddBranchModal';
 import useBranchSwitch from '../hooks/useBranchSwitch';
 import { fetchBranches } from '../utils/api';
 import { getToken, getUser, updateToken } from '../utils/auth';
@@ -24,6 +25,13 @@ export default function BranchSwitcher() {
   const current = branches.find((b) => b.current) || { name: user?.shop?.name || 'This branch' };
   const { choose, busy, error, setError, dialog } = useBranchSwitch({ currentName: current.name });
 
+  const [reload, setReload] = useState(0);
+  useEffect(() => {
+    const onChange = () => setReload((n) => n + 1);
+    window.addEventListener(BRANCHES_CHANGED, onChange);
+    return () => window.removeEventListener(BRANCHES_CHANGED, onChange);
+  }, []);
+
   useEffect(() => {
     if (!canHaveBranches) return undefined;
     let cancelled = false;
@@ -43,7 +51,7 @@ export default function BranchSwitcher() {
       })
       .catch(() => { /* no switcher when offline or on error */ });
     return () => { cancelled = true; };
-  }, [canHaveBranches, user?.shopId]);
+  }, [canHaveBranches, user?.shopId, reload]);
 
   useEffect(() => {
     if (!open) return undefined;

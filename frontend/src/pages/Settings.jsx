@@ -8,6 +8,7 @@ import ConfirmDialog from '../components/ConfirmDialog';
 import { buildReceiptHtml } from '../components/Receipt/PosReceipt';
 import { formatMoney } from '../utils/format';
 import { Alert, EmptyState, Field, Panel, PanelHeader, SkeletonRows, Toast, fieldInput } from '../components/ui';
+import BranchesSettingsPanel from '../components/BranchesSettingsPanel';
 
 const currencies = [
   { code: 'AED', country: 'United Arab Emirates - Dirham' },
@@ -351,7 +352,7 @@ export default function Settings() {
   const sections = [
     { key: 'shop', label: 'Shop & receipt' },
     { key: 'printer', label: 'Printing' },
-    ...(isAdmin ? [{ key: 'day', label: 'Closing the day' }] : []),
+    ...(isAdmin ? [{ key: 'day', label: 'Closing the day' }, { key: 'branches', label: 'Branches' }] : []),
     { key: 'appearance', label: 'Appearance' },
   ];
 
@@ -560,6 +561,8 @@ export default function Settings() {
                 </div>
               </div>
             </div>
+          ) : section === 'branches' && isAdmin ? (
+            <BranchesSettingsPanel defaultPhone={settings.phone} />
           ) : section === 'day' ? (
             <Panel>
               <PanelHeader

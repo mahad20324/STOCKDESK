@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { CartesianGrid, Customized, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import { Alert, Badge, EmptyState, Panel, PanelHeader, SkeletonRows, StatGrid, StatTile, Tabs, Toast, fieldInput } from '../components/ui';
+import AddBranchModal from '../components/AddBranchModal';
 import useBranchSwitch from '../hooks/useBranchSwitch';
 import { fetchBranchOverview } from '../utils/api';
 import { formatCompactMoney, formatMoney, formatNumber } from '../utils/format';
@@ -237,6 +238,8 @@ export default function AllBranches() {
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
+  const [adding, setAdding] = useState(false);
+  const [reload, setReload] = useState(0);
   const range = period === 'custom' ? custom : presetRange(period);
   const { choose, busy, error: switchError, setError: setSwitchError, dialog } = useBranchSwitch();
 
@@ -249,7 +252,15 @@ export default function AllBranches() {
       .catch((err) => { if (!cancelled) setError(err.message || 'Could not load your branches.'); })
       .finally(() => { if (!cancelled) setLoading(false); });
     return () => { cancelled = true; };
-  }, [range.start, range.end]);
+  }, [range.start, range.end, reload]);
+
+  const addModal = adding ? (
+    <AddBranchModal
+      organization={data?.organization || null}
+      onClose={() => setAdding(false)}
+      onCreated={() => setReload((n) => n + 1)}
+    />
+  ) : null;
 
   useEffect(() => {
     if (!switchError) return undefined;
@@ -275,9 +286,13 @@ export default function AllBranches() {
     return (
       <Panel>
         <EmptyState
-          title="You have one shop"
-          message="When StockDesk links your other shops as branches, you will see them all here: sales, profit, expenses and stock side by side. Contact StockDesk support to add a branch."
+          title={branches.length ? 'You have one branch' : 'You have one shop'}
+          message="Open another branch and you will see them all here: sales, profit, expenses and stock side by side. Each branch keeps its own records and cashiers."
+          action={data.canAddBranch ? (
+            <button type="button" onClick={() => setAdding(true)} className="app-btn-primary rounded-lg px-4 py-2 text-sm">Open a new branch</button>
+          ) : null}
         />
+        {addModal}
       </Panel>
     );
   }
@@ -292,7 +307,15 @@ export default function AllBranches() {
           </p>
         </div>
         <div className="flex flex-col items-start gap-2 sm:items-end">
-          <Tabs tabs={PERIODS} value={period} onChange={setPeriod} label="Period" />
+          <div className="flex flex-wrap items-center gap-2">
+            <Tabs tabs={PERIODS} value={period} onChange={setPeriod} label="Period" />
+            {data?.canAddBranch ? (
+              <button type="button" onClick={() => setAdding(true)} className="app-btn-secondary inline-flex items-center gap-1.5 rounded-lg border px-3 py-2 text-sm font-medium">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" className="h-4 w-4" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg>
+                Add branch
+              </button>
+            ) : null}
+          </div>
           {period === 'custom' ? (
             <div className="flex items-center gap-2 text-sm text-[var(--text-muted)]">
               <input type="date" aria-label="From" value={custom.start} max={custom.end} onChange={(e) => setCustom((c) => ({ ...c, start: e.target.value }))} className={`${fieldInput} mt-0 w-auto py-1.5`} />
@@ -406,6 +429,7 @@ export default function AllBranches() {
         </div>
       ) : null}
       {dialog}
+      {addModal}
       <Toast text={switchError} tone="danger" />
     </div>
   );

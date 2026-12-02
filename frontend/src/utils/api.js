@@ -185,6 +185,7 @@ export const renameOrganization = (id, name) => request(`/admin/organizations/${
 // Branches of a business, for its owner.
 export const fetchBranches = () => request('/branches');
 export const fetchBranchOverview = (start, end) => request(`/branches/overview?start=${encodeURIComponent(start)}&end=${encodeURIComponent(end)}`);
+export const createBranch = (body) => request('/branches', { method: 'POST', body: JSON.stringify(body) });
 export const switchBranch = (shopId) => request('/branches/switch', { method: 'POST', body: JSON.stringify({ shopId }) });
 
 // Subscription billing (shop side)
