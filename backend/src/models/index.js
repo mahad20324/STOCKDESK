@@ -31,6 +31,8 @@ const TillSession = require('./tillSession');
 const TillMovement = require('./tillMovement');
 const Quotation = require('./quotation');
 const Organization = require('./organization');
+const StockTransfer = require('./stockTransfer');
+const StockTransferItem = require('./stockTransferItem');
 const { backfillMissingUsernames, generateUniqueUsername } = require('../utils/username');
 const { generateUniqueShopSlug } = require('../utils/shop');
 
@@ -178,6 +180,15 @@ SubscriptionPayment.belongsTo(PaymentRequest, { foreignKey: 'requestId', as: 're
 // existing tables by utils/migrations.js, and a shop outlives its group.
 Organization.hasMany(Shop, { foreignKey: 'organizationId', as: 'shops', constraints: false });
 Shop.belongsTo(Organization, { foreignKey: 'organizationId', as: 'organization', constraints: false });
+
+// Stock moved between branches. No database constraints: either shop may be
+// deleted later and the other keeps its history.
+StockTransfer.hasMany(StockTransferItem, { foreignKey: 'transferId', as: 'items', constraints: false });
+StockTransferItem.belongsTo(StockTransfer, { foreignKey: 'transferId', as: 'transfer', constraints: false });
+StockTransfer.belongsTo(Shop, { foreignKey: 'fromShopId', as: 'fromShop', constraints: false });
+StockTransfer.belongsTo(Shop, { foreignKey: 'toShopId', as: 'toShop', constraints: false });
+StockTransfer.belongsTo(User, { foreignKey: 'sentByUserId', as: 'sentBy', constraints: false });
+StockTransfer.belongsTo(User, { foreignKey: 'receivedByUserId', as: 'receivedBy', constraints: false });
 
 async function findOrCreateLegacyShop() {
   let shop = await Shop.findOne({ where: { slug: 'stockdesk-shop' } });
@@ -341,5 +352,7 @@ module.exports = {
   TillMovement,
   Quotation,
   Organization,
+  StockTransfer,
+  StockTransferItem,
   initAppData,
 };

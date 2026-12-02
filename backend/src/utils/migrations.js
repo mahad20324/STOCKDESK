@@ -229,6 +229,9 @@ const STATEMENTS = [
   // One Mobile Money payment covering several branches: one row per branch,
   // sharing a batch id so they are confirmed or rejected together.
   { name: 'subscription_payments.batchId', sql: `ALTER TABLE IF EXISTS "subscription_payments" ADD COLUMN IF NOT EXISTS "batchId" VARCHAR(36);` },
+  { name: 'index: transfers from a shop', sql: `CREATE INDEX IF NOT EXISTS "stock_transfers_from_idx" ON "stock_transfers" ("fromShopId", "createdAt");` },
+  { name: 'index: transfers to a shop', sql: `CREATE INDEX IF NOT EXISTS "stock_transfers_to_idx" ON "stock_transfers" ("toShopId", "status");` },
+  { name: 'index: transfer items by transfer', sql: `CREATE INDEX IF NOT EXISTS "stock_transfer_items_transfer_idx" ON "stock_transfer_items" ("transferId");` },
   { name: 'index: payments by batch', sql: `CREATE INDEX IF NOT EXISTS "subscription_payments_batch_idx" ON "subscription_payments" ("batchId") WHERE "batchId" IS NOT NULL;` },
 ];
 

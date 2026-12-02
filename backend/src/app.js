@@ -28,6 +28,7 @@ const billingRoutes = require('./routes/billing');
 const tillRoutes = require('./routes/till');
 const quotationRoutes = require('./routes/quotations');
 const branchRoutes = require('./routes/branches');
+const transferRoutes = require('./routes/transfers');
 const { errorHandler } = require('./middleware/errorHandler');
 const { clientIp } = require('./utils/clientIp');
 
@@ -212,6 +213,7 @@ app.use('/api/billing', crudLimiter);
 app.use('/api/till', crudLimiter);
 app.use('/api/quotations', crudLimiter);
 app.use('/api/branches', crudLimiter);
+app.use('/api/transfers', crudLimiter);
 
 app.use('/api/auth', authRoutes);
 app.use('/api/users', userRoutes);
@@ -235,6 +237,7 @@ app.use('/api/billing', billingRoutes);
 app.use('/api/till', tillRoutes);
 app.use('/api/quotations', quotationRoutes);
 app.use('/api/branches', branchRoutes);
+app.use('/api/transfers', transferRoutes);
 app.use('/api', importRoutes);
 
 // Reports server errors (5xx) to Sentry, then the normal handler answers.

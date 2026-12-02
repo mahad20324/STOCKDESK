@@ -92,7 +92,7 @@ exports.switchBranch = async (req, res, next) => {
     if (!Number.isInteger(shopId) || shopId <= 0) return res.status(400).json({ message: 'Choose a branch.' });
     if (shopId === req.user.shopId) return res.status(400).json({ message: 'You are already in this branch.' });
 
-    const shop = await Shop.findOne({ where: { id: shopId, organizationId }, attributes: ['id', 'name', 'slug', 'isActive'] });
+    const shop = await Shop.findOne({ where: { id: shopId, organizationId }, attributes: ['id', 'name', 'slug', 'isActive', 'organizationId'] });
     if (!shop) return res.status(404).json({ message: 'That branch was not found.' });
 
     const status = await getShopStatus(shop.id).catch(() => null);

@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Area, AreaChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import { Link } from 'react-router-dom';
-import { fetchBestSelling, fetchCreditSummary, fetchDashboardStats, fetchDashboardSummary, fetchSales } from '../utils/api';
+import { fetchBestSelling, fetchCreditSummary, fetchDashboardStats, fetchDashboardSummary, fetchSales, fetchTransfers } from '../utils/api';
 import { getUser } from '../utils/auth';
 import { formatMoney } from '../utils/format';
 import { IconChip, tileEdge } from '../components/ui';
@@ -117,6 +117,22 @@ export default function Dashboard() {
   const [recentSales, setRecentSales] = useState([]);
   const [loading, setLoading] = useState(true);
   const [loadErrors, setLoadErrors] = useState([]);
+  // Stock another branch sent here that is waiting to be received.
+  const [incoming, setIncoming] = useState(null);
+  const isBranchAdmin = user?.role === 'Admin' && Boolean(user?.isBusinessOwner || user?.shop?.organizationId);
+
+  useEffect(() => {
+    if (!isBranchAdmin) return undefined;
+    let cancelled = false;
+    fetchTransfers('sent')
+      .then((res) => {
+        if (cancelled) return;
+        const waiting = (res.transfers || []).filter((t) => t.direction === 'in');
+        setIncoming(waiting.length ? { count: waiting.length, units: waiting.reduce((s, t) => s + t.units, 0), from: waiting[0].from.name } : null);
+      })
+      .catch(() => {});
+    return () => { cancelled = true; };
+  }, [isBranchAdmin]);
 
   useEffect(() => {
     async function loadStats() {
@@ -234,6 +250,16 @@ export default function Dashboard() {
           <p className="mt-2 text-xs text-red-600/60 dark:text-red-400/60">Check the browser console for full details.</p>
         </div>
       )}
+
+      {incoming ? (
+        <Link to="/app/transfers" className="flex min-w-0 items-center justify-between gap-3 rounded-xl border border-[var(--border-strong)] bg-[var(--accent-soft)] px-3.5 py-2 transition hover:opacity-90">
+          <p className="min-w-0 truncate text-[13px] text-[var(--accent-strong)]">
+            <strong className="font-semibold">{incoming.count === 1 ? `Stock on its way from ${incoming.from}` : `${incoming.count} transfers on their way`}</strong>
+            {` · ${incoming.units.toLocaleString()} items to receive`}
+          </p>
+          <span className="shrink-0 text-xs font-semibold text-[var(--accent-strong)]">Receive →</span>
+        </Link>
+      ) : null}
 
       {/* Alerts: money owed and stock, one slim row */}
       {!loading && hasAlerts && (
