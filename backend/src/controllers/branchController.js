@@ -1,6 +1,6 @@
 const { Op } = require('sequelize');
 const { Shop, User, Organization, Expense, Setting, sequelize } = require('../models');
-const { listBranches } = require('../utils/branches');
+const { listBranches, canAddBranch, createBranch } = require('../utils/branches');
 const { getShopStatus } = require('../utils/subscription');
 const { getMetricsForRange, startOfDay, endOfDay } = require('../utils/businessMetrics');
 const { parseLocalDate, localDateString } = require('../config/timezone');
@@ -19,7 +19,8 @@ const money = (value) => Math.round((Number(value) || 0) * 100) / 100;
 exports.list = async (req, res, next) => {
   try {
     const organizationId = req.user.ownerOrgId;
-    if (!organizationId) return res.json({ organization: null, currentShopId: req.user.shopId, branches: [] });
+    const mayAdd = await canAddBranch(req.user);
+    if (!organizationId) return res.json({ organization: null, currentShopId: req.user.shopId, branches: [], canAddBranch: mayAdd });
 
     const [organization, shops] = await Promise.all([
       Organization.findByPk(organizationId, { attributes: ['id', 'name'] }),
@@ -28,6 +29,7 @@ exports.list = async (req, res, next) => {
     res.json({
       organization: organization ? { id: organization.id, name: organization.name } : null,
       currentShopId: req.user.shopId,
+      canAddBranch: mayAdd,
       branches: shops.map((shop) => ({
         id: shop.id,
         name: shop.name,
@@ -37,6 +39,42 @@ exports.list = async (req, res, next) => {
       })),
     });
   } catch (error) {
+    next(error);
+  }
+};
+
+// POST /api/branches { name, location?, phone?, businessName?, copyProducts?, copySettings? }
+// The owner opens a new branch from the shop they are in. It starts on its
+// own free trial; the owner stays in this branch and can switch to the new
+// one straight away.
+exports.create = async (req, res, next) => {
+  try {
+    if (!(await canAddBranch(req.user))) {
+      return res.status(403).json({ message: 'Only the business owner can open a new branch.' });
+    }
+    const body = req.body || {};
+    const result = await sequelize.transaction((transaction) => createBranch({
+      ownerId: req.user.id,
+      name: body.name,
+      location: body.location,
+      phone: body.phone,
+      businessName: body.businessName,
+      copyProducts: body.copyProducts !== false,
+      copySettings: body.copySettings !== false,
+      transaction,
+    }));
+    const details = { branch: result.shop.name, from: result.from.name, productsCopied: result.productsCopied };
+    await Promise.all([
+      auditController.logAction(req.user.id, result.from.id, 'ADD_BRANCH', 'SHOP', result.shop.id, details, req),
+      auditController.logAction(result.owner.id, result.shop.id, 'ADD_BRANCH', 'SHOP', result.shop.id, details, req),
+    ]);
+    res.status(201).json({
+      organization: { id: result.organization.id, name: result.organization.name },
+      branch: { id: result.shop.id, name: result.shop.name, location: result.shop.location || null, trialEndsAt: result.shop.trialEndsAt },
+      productsCopied: result.productsCopied,
+    });
+  } catch (error) {
+    if (error.status) return res.status(error.status).json({ message: error.message });
     next(error);
   }
 };
@@ -203,6 +241,8 @@ exports.overview = async (req, res, next) => {
   try {
     const organizationId = req.user.ownerOrgId;
     if (!organizationId) {
+      // A single shop's owner sees an empty page offering to open a branch.
+      if (await canAddBranch(req.user)) return res.json({ organization: null, branches: [], totals: null, canAddBranch: true });
       return res.status(403).json({ message: 'Only the owner of a business with branches can see this page.' });
     }
 
@@ -234,6 +274,7 @@ exports.overview = async (req, res, next) => {
       mixedCurrency: currencies.length > 1,
       branches: branches.map((b) => ({ ...b, current: b.id === req.user.shopId })),
       totals: addUp(branches),
+      canAddBranch: true,
       generatedAt: new Date().toISOString(),
     });
   } catch (error) {

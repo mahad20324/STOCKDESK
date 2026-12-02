@@ -7,6 +7,7 @@ const router = express.Router();
 router.use(authenticate);
 router.get('/', branchController.list);
 router.get('/overview', branchController.overview);
+router.post('/', branchController.create);
 router.post('/switch', branchController.switchBranch);
 
 module.exports = router;

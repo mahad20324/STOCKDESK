@@ -330,3 +330,104 @@ describe('GET /api/branches/overview', () => {
     expect(res.body.mixedCurrency).toBe(false);
   });
 });
+
+describe('POST /api/branches (owner opens a new branch)', () => {
+  const { Setting, Product, PendingSignup } = require('../src/models');
+  const SINGLE_OWNER = { id: 70, role: 'Admin', name: 'Kato', username: 'kato', shopId: 30, ownerOrgId: null, isVerified: true, tokenVersion: 0 };
+
+  function setUp({ owner = SINGLE_OWNER, firstAdmin = owner, from = {}, existingName = false, branchCount = 1 } = {}) {
+    const ownerRow = { ...owner, password: 'hash-kato', totpSecret: 'enc', update: jest.fn(async function (v) { Object.assign(this, v); }) };
+    const fromShop = { id: owner.shopId, name: 'Kato Stores', organizationId: owner.ownerOrgId, ownerPhone: '0700', businessType: 'Retail', ...from, update: jest.fn() };
+    User.findByPk.mockImplementation(async (id) => (id === owner.id ? ownerRow : USERS[id] || null));
+    User.findOne.mockImplementation(async ({ where }) => (where.role === 'Admin' && where.shopId ? firstAdmin : null));
+    Shop.findByPk.mockImplementation(async (id) => (id === owner.shopId ? fromShop : null));
+    Shop.findOne.mockResolvedValue(existingName ? { id: 99 } : null);
+    PendingSignup.findOne.mockResolvedValue(null);
+    Shop.count.mockResolvedValue(branchCount);
+    Organization.create.mockResolvedValue({ id: 8, name: 'Kato Stores' });
+    Organization.findByPk.mockResolvedValue(owner.ownerOrgId ? { id: owner.ownerOrgId, name: 'Kato Stores' } : null);
+    Shop.create.mockImplementation(async (v) => ({ id: 31, ...v }));
+    User.create.mockImplementation(async (v) => ({ id: 71, ...v }));
+    Setting.findOne.mockResolvedValue({ currency: 'KES', vat: 16, receiptFooter: 'Asante', shopLogoUrl: 'logo.png', shopName: 'Kato Stores', phone: '0700' });
+    Setting.create.mockResolvedValue({});
+    Product.findAll.mockResolvedValue([
+      { name: 'Sugar', sku: 'SUG1', category: 'Food', buyPrice: '4000', sellPrice: '5000', lowStock: 5, type: 'goods' },
+      { name: 'Delivery', sku: null, category: 'Services', buyPrice: '0', sellPrice: '2000', lowStock: 0, type: 'service' },
+    ]);
+    Product.bulkCreate.mockResolvedValue([]);
+    sequelize.transaction.mockImplementationOnce(async (fn) => fn({}));
+    return { ownerRow, fromShop };
+  }
+  const post = (user, body) => request(app).post('/api/branches').set('Authorization', `Bearer ${tokenFor(user)}`).send(body);
+
+  it('is refused for staff', async () => {
+    const res = await request(app).post('/api/branches').set('Authorization', `Bearer ${signToken({ id: 2, role: 'Staff', shopId: 10 })}`).send({ name: 'X' });
+    expect(res.status).toBe(403);
+    expect(Shop.create).not.toHaveBeenCalled();
+  });
+
+  it('is refused for a branch manager who is not the owner', async () => {
+    setUp({ owner: { ...MANAGER }, firstAdmin: { id: 1 } });
+    const res = await post(MANAGER, { name: 'Kato Ntinda' });
+    expect(res.status).toBe(403);
+    expect(Shop.create).not.toHaveBeenCalled();
+  });
+
+  it('opens the first branch: creates the business, the shop, the owner login, settings and products', async () => {
+    const { ownerRow, fromShop } = setUp();
+    const res = await post(SINGLE_OWNER, { name: 'Kato Wandegeya', location: 'Wandegeya', phone: '0711', businessName: 'Kato Group' });
+
+    expect(res.status).toBe(201);
+    expect(Organization.create).toHaveBeenCalledWith({ name: 'Kato Group' }, expect.anything());
+    expect(fromShop.update).toHaveBeenCalledWith({ organizationId: 8 }, expect.anything());
+    expect(ownerRow.update).toHaveBeenCalledWith({ ownerOrgId: 8 }, expect.anything());
+
+    const shop = Shop.create.mock.calls[0][0];
+    expect(shop).toMatchObject({ name: 'Kato Wandegeya', location: 'Wandegeya', ownerPhone: '0711', organizationId: 8, businessType: 'Retail' });
+    const trialDays = (shop.trialEndsAt - Date.now()) / 86400000;
+    expect(trialDays).toBeGreaterThan(13.9);
+    expect(trialDays).toBeLessThan(14.1);
+
+    expect(User.create.mock.calls[0][0]).toMatchObject({
+      username: 'kato', email: null, password: 'hash-kato', totpSecret: 'enc', role: 'Admin', shopId: 31, ownerOrgId: 8, isVerified: true,
+    });
+    expect(Setting.create.mock.calls[0][0]).toMatchObject({ shopId: 31, shopName: 'Kato Wandegeya', currency: 'KES', vat: 16, receiptFooter: 'Asante', shopLogoUrl: 'logo.png', phone: '0711', address: 'Wandegeya' });
+    const copied = Product.bulkCreate.mock.calls[0][0];
+    expect(copied).toHaveLength(2);
+    expect(copied.every((p) => p.quantity === 0 && p.shopId === 31 && p.isActive === true)).toBe(true);
+    expect(copied[0]).toMatchObject({ name: 'Sugar', sku: 'SUG1', sellPrice: '5000' });
+    expect(res.body).toMatchObject({ branch: { id: 31, name: 'Kato Wandegeya' }, productsCopied: 2, organization: { id: 8 } });
+  });
+
+  it('can start empty: no products and default settings', async () => {
+    setUp();
+    const res = await post(SINGLE_OWNER, { name: 'Kato Wandegeya', copyProducts: false, copySettings: false });
+    expect(res.status).toBe(201);
+    expect(Product.bulkCreate).not.toHaveBeenCalled();
+    expect(Setting.create.mock.calls[0][0]).toMatchObject({ currency: 'UGX', shopName: 'Kato Wandegeya' });
+    expect(Setting.create.mock.calls[0][0]).not.toHaveProperty('shopLogoUrl');
+  });
+
+  it('refuses a shop name that is already taken', async () => {
+    setUp({ existingName: true });
+    const res = await post(SINGLE_OWNER, { name: 'Kato Stores' });
+    expect(res.status).toBe(409);
+    expect(Shop.create).not.toHaveBeenCalled();
+  });
+
+  it('adds to an existing business, up to the branch limit', async () => {
+    setUp({ owner: OWNER_A, branchCount: 10 });
+    const res = await post(OWNER_A, { name: 'Branch eleven' });
+    expect(res.status).toBe(409);
+    expect(Organization.create).not.toHaveBeenCalled();
+    expect(Shop.create).not.toHaveBeenCalled();
+  });
+
+  it('lets the owner of a business add a branch without creating another business', async () => {
+    setUp({ owner: OWNER_A, branchCount: 2 });
+    const res = await post(OWNER_A, { name: 'Mukwano Kireka' });
+    expect(res.status).toBe(201);
+    expect(Organization.create).not.toHaveBeenCalled();
+    expect(Shop.create.mock.calls[0][0].organizationId).toBe(7);
+  });
+});
