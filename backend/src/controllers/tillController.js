@@ -309,3 +309,6 @@ exports.getSession = async (req, res, next) => {
 
 exports.cashFromSale = cashFromSale;
 exports.DENOMINATIONS = DENOMINATIONS;
+// Used by the owner's all-branches overview.
+exports.cashSummary = cashSummary;
+exports.findOpenSession = findOpenSession;

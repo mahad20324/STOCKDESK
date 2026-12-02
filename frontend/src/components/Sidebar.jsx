@@ -35,7 +35,14 @@ const icons = {
 
 // end: true makes the link active only on its exact path (Dashboard is /app).
 const shopSections = [
-  { title: null, items: [{ to: '/app', label: 'Dashboard', icon: icons.dashboard, end: true }] },
+  {
+    title: null,
+    items: [
+      { to: '/app', label: 'Dashboard', icon: icons.dashboard, end: true },
+      // Business owners with linked shops only.
+      { to: '/app/branches', label: 'All branches', icon: icons.shops, ownerOnly: true },
+    ],
+  },
   {
     title: 'Sell',
     items: [
@@ -95,7 +102,10 @@ export default function Sidebar({ user: providedUser, isOpen = false, collapsed 
   const shopName = isSuperAdmin ? 'Platform console' : user?.shop?.name || 'My shop';
 
   const sections = (isSuperAdmin ? ownerSections : shopSections)
-    .map((section) => ({ ...section, items: section.items.filter((item) => !item.adminOnly || isAdmin) }))
+    .map((section) => ({
+      ...section,
+      items: section.items.filter((item) => (!item.adminOnly || isAdmin) && (!item.ownerOnly || (isAdmin && user?.isBusinessOwner))),
+    }))
     .filter((section) => section.items.length > 0);
 
   const hideWhenCollapsed = collapsed ? 'lg:hidden' : '';

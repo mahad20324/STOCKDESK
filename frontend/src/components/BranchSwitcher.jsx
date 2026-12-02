@@ -1,10 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
-import ConfirmDialog from './ConfirmDialog';
+import { Link } from 'react-router-dom';
 import { Toast } from './ui';
-import { fetchBranches, switchBranch } from '../utils/api';
-import { getUser, saveSession } from '../utils/auth';
-import { isOffline } from '../utils/connectivity';
-import { pendingSales, syncPendingSales } from '../utils/offlineSales';
+import useBranchSwitch from '../hooks/useBranchSwitch';
+import { fetchBranches } from '../utils/api';
+import { getToken, getUser, updateToken } from '../utils/auth';
 
 const ShopIcon = ({ className = 'h-4 w-4' }) => (
   <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" className={className} aria-hidden="true">
@@ -19,17 +18,29 @@ export default function BranchSwitcher() {
   const user = getUser();
   const [data, setData] = useState(null);
   const [open, setOpen] = useState(false);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState('');
-  const [confirm, setConfirm] = useState(null);
   const ref = useRef(null);
   const canHaveBranches = user?.role === 'Admin';
+  const branches = data?.branches || [];
+  const current = branches.find((b) => b.current) || { name: user?.shop?.name || 'This branch' };
+  const { choose, busy, error, setError, dialog } = useBranchSwitch({ currentName: current.name });
 
   useEffect(() => {
     if (!canHaveBranches) return undefined;
     let cancelled = false;
     fetchBranches()
-      .then((res) => { if (!cancelled) setData(res); })
+      .then((res) => {
+        if (cancelled) return;
+        setData(res);
+        // Keep the saved sign-in in step when the owner console links or
+        // unlinks this shop while the owner is signed in, so the menu shows
+        // or hides "All branches" without signing in again.
+        const isOwner = (res.branches || []).length > 1;
+        const saved = getUser();
+        const token = getToken();
+        if (saved && token && Boolean(saved.isBusinessOwner) !== isOwner) {
+          updateToken(token, { ...saved, isBusinessOwner: isOwner });
+        }
+      })
       .catch(() => { /* no switcher when offline or on error */ });
     return () => { cancelled = true; };
   }, [canHaveBranches, user?.shopId]);
@@ -50,54 +61,9 @@ export default function BranchSwitcher() {
     if (!error) return undefined;
     const timer = window.setTimeout(() => setError(''), 6000);
     return () => window.clearTimeout(timer);
-  }, [error]);
+  }, [error, setError]);
 
-  const branches = data?.branches || [];
   if (branches.length < 2) return null;
-  const current = branches.find((b) => b.current) || { name: user?.shop?.name || 'This branch' };
-
-  const doSwitch = async (branch) => {
-    setConfirm(null);
-    setBusy(true);
-    try {
-      const session = await switchBranch(branch.id);
-      saveSession(session.token, session.user);
-      // A full reload so no screen keeps showing the previous branch's data.
-      window.location.assign('/app');
-    } catch (err) {
-      setError(err.message || 'Could not switch branch. Try again.');
-      setBusy(false);
-    }
-  };
-
-  const choose = async (branch) => {
-    setOpen(false);
-    if (branch.current || busy) return;
-    if (!branch.isActive) {
-      setError(`${branch.name} has been disabled. Please contact StockDesk support.`);
-      return;
-    }
-    if (isOffline()) {
-      setError('You are offline. Connect to the internet to switch branch.');
-      return;
-    }
-    // Sales made offline here upload first. Any that cannot are safe on this
-    // device (they are kept per branch) and upload when the owner comes back.
-    setBusy(true);
-    let waiting = 0;
-    try {
-      await syncPendingSales(user.shopId);
-      waiting = (await pendingSales(user.shopId)).length;
-    } catch {
-      waiting = 0;
-    }
-    setBusy(false);
-    if (waiting) {
-      setConfirm({ branch, waiting });
-      return;
-    }
-    doSwitch(branch);
-  };
 
   return (
     <div className="relative min-w-0" ref={ref}>
@@ -108,7 +74,7 @@ export default function BranchSwitcher() {
         aria-haspopup="menu"
         aria-expanded={open}
         title={data?.organization?.name ? `${data.organization.name}: switch branch` : 'Switch branch'}
-        className="app-btn-secondary inline-flex max-w-[11rem] items-center gap-1.5 rounded-lg border px-2.5 py-2 text-sm font-medium sm:max-w-[16rem]"
+        className="app-btn-secondary inline-flex max-w-[10rem] items-center gap-1.5 rounded-lg border px-2.5 py-2 text-sm font-medium sm:max-w-[16rem]"
       >
         <ShopIcon className="h-4 w-4 shrink-0 text-[var(--accent-strong)]" />
         <span className="truncate">{busy ? 'Switching…' : current.name}</span>
@@ -125,7 +91,7 @@ export default function BranchSwitcher() {
               type="button"
               role="menuitemradio"
               aria-checked={branch.current}
-              onClick={() => choose(branch)}
+              onClick={() => { setOpen(false); choose(branch); }}
               className="flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-left hover:bg-[var(--surface-secondary)]"
             >
               <ShopIcon className={`h-4 w-4 shrink-0 ${branch.current ? 'text-[var(--accent-strong)]' : 'text-[var(--text-muted)]'}`} />
@@ -142,18 +108,20 @@ export default function BranchSwitcher() {
               ) : null}
             </button>
           ))}
+          <div className="mt-1 border-t border-[var(--border-default)] pt-1">
+            <Link
+              to="/app/branches"
+              role="menuitem"
+              onClick={() => setOpen(false)}
+              className="flex items-center gap-2.5 rounded-lg px-3 py-2 text-sm font-medium text-[var(--text-primary)] hover:bg-[var(--surface-secondary)]"
+            >
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" className="h-4 w-4 shrink-0 text-[var(--text-muted)]" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1.5" /><rect x="14" y="3" width="7" height="7" rx="1.5" /><rect x="3" y="14" width="7" height="7" rx="1.5" /><rect x="14" y="14" width="7" height="7" rx="1.5" /></svg>
+              All branches overview
+            </Link>
+          </div>
         </div>
       ) : null}
-      {confirm ? (
-        <ConfirmDialog
-          title={`Switch to ${confirm.branch.name}?`}
-          message={`${confirm.waiting} sale${confirm.waiting === 1 ? '' : 's'} from ${current.name} ${confirm.waiting === 1 ? 'has' : 'have'} not uploaded yet. ${confirm.waiting === 1 ? 'It is' : 'They are'} safe on this device and will upload when you switch back to ${current.name}.`}
-          confirmLabel="Switch anyway"
-          danger={false}
-          onConfirm={() => doSwitch(confirm.branch)}
-          onCancel={() => setConfirm(null)}
-        />
-      ) : null}
+      {dialog}
       <Toast text={error} tone="danger" />
     </div>
   );
