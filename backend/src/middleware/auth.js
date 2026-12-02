@@ -5,7 +5,8 @@ const { getShopStatus } = require('../utils/subscription');
 // Requests a shop can still make when its subscription has expired: reading,
 // paying, and managing its own sign-in. Everything else that changes data waits
 // until the shop pays.
-const READ_ONLY_ALLOWED = [/^\/api\/billing(\/|$)/, /^\/api\/auth(\/|$)/, /^\/api\/profile(\/|$)/];
+// An owner can always move to another branch, even when this one has lapsed.
+const READ_ONLY_ALLOWED = [/^\/api\/billing(\/|$)/, /^\/api\/auth(\/|$)/, /^\/api\/profile(\/|$)/, /^\/api\/branches\/switch$/];
 
 async function subscriptionBlock(req, user) {
   if (!user.shopId || user.role === 'SuperAdmin') return null;
@@ -48,7 +49,7 @@ exports.authenticate = async (req, res, next) => {
       return res.status(401).json({ message: 'You were signed out because the password was changed. Please sign in again.' });
     }
 
-    req.user = { id: user.id, role: user.role, name: user.name, username: user.username, shopId: user.shopId };
+    req.user = { id: user.id, role: user.role, name: user.name, username: user.username, shopId: user.shopId, ownerOrgId: user.ownerOrgId || null };
 
     let blocked = null;
     try {

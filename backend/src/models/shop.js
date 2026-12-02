@@ -82,6 +82,12 @@ Shop.init(
       type: DataTypes.INTEGER,
       allowNull: true,
     },
+    // The business this shop is a branch of (models/organization.js), or
+    // NULL for a single shop.
+    organizationId: {
+      type: DataTypes.INTEGER,
+      allowNull: true,
+    },
     billingNotes: {
       type: DataTypes.TEXT,
       allowNull: true,

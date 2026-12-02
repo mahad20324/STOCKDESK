@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import { getUser } from '../utils/auth';
+import BranchSwitcher from './BranchSwitcher';
 
 const pageTitles = {
   '/app': 'Dashboard',
@@ -80,7 +81,8 @@ export default function Header({ onOpenSidebar, onToggleSidebar, sidebarCollapse
           )}
         </div>
 
-        <div className="flex shrink-0 items-center gap-2">
+        <div className="flex min-w-0 shrink-0 items-center gap-2">
+          {!isSuperAdmin ? <BranchSwitcher /> : null}
           {showNewSale ? (
             <Link to="/app/pos" className="app-btn-primary hidden items-center gap-1.5 rounded-lg px-3.5 py-2 text-sm sm:inline-flex">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" className="h-4 w-4"><path d="M12 5v14M5 12h14" /></svg>

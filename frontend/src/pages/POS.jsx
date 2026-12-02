@@ -54,6 +54,21 @@ function repriceLine(item, ctx) {
 // Tiles rendered at once; more load on demand so big catalogues stay fast on phones.
 const PAGE_SIZE = 60;
 
+// Held carts belong to one shop, so an owner who switches branch never sees
+// or resumes another branch's carts. Carts held before this change sit under
+// the old shared key and move to the first shop that opens the till.
+const LEGACY_HELD_KEY = 'pos_held_sales';
+const heldSalesKey = () => `${LEGACY_HELD_KEY}:${getUser()?.shopId || 'none'}`;
+function readHeldSales() {
+  const own = localStorage.getItem(heldSalesKey());
+  if (own) return JSON.parse(own);
+  const legacy = localStorage.getItem(LEGACY_HELD_KEY);
+  if (!legacy) return [];
+  localStorage.setItem(heldSalesKey(), legacy);
+  localStorage.removeItem(LEGACY_HELD_KEY);
+  return JSON.parse(legacy);
+}
+
 export default function POS() {
   const [products, setProducts] = useState([]);
   const [customers, setCustomers] = useState([]);
@@ -79,7 +94,7 @@ export default function POS() {
   const [visibleCount, setVisibleCount] = useState(PAGE_SIZE);
   const searchRef = useRef(null);
   const [heldSales, setHeldSales] = useState(() => {
-    try { return JSON.parse(localStorage.getItem('pos_held_sales') || '[]'); } catch { return []; }
+    try { return readHeldSales(); } catch { return []; }
   });
   const [useSplit, setUseSplit] = useState(false);
   const [showDiscount, setShowDiscount] = useState(false);
@@ -392,7 +407,7 @@ export default function POS() {
     const held = { id: Date.now(), cart, customerId, paymentMethod, discount, discountType, savedAt: new Date().toISOString() };
     const newHeld = [...heldSales, held];
     setHeldSales(newHeld);
-    localStorage.setItem('pos_held_sales', JSON.stringify(newHeld));
+    localStorage.setItem(heldSalesKey(), JSON.stringify(newHeld));
     clearCart();
     setMessage('Sale held. You can restore it any time.');
   };
@@ -405,13 +420,13 @@ export default function POS() {
     setDiscountType(held.discountType);
     const newHeld = heldSales.filter((h) => h.id !== held.id);
     setHeldSales(newHeld);
-    localStorage.setItem('pos_held_sales', JSON.stringify(newHeld));
+    localStorage.setItem(heldSalesKey(), JSON.stringify(newHeld));
   };
 
   const deleteHeld = (id) => {
     const newHeld = heldSales.filter((h) => h.id !== id);
     setHeldSales(newHeld);
-    localStorage.setItem('pos_held_sales', JSON.stringify(newHeld));
+    localStorage.setItem(heldSalesKey(), JSON.stringify(newHeld));
   };
 
 

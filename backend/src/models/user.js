@@ -49,6 +49,13 @@ User.init(
       type: DataTypes.INTEGER,
       allowNull: true,
     },
+    // Set only on a business owner's logins, one per branch: the
+    // organization whose branches this person owns. Branch managers and
+    // cashiers never have it.
+    ownerOrgId: {
+      type: DataTypes.INTEGER,
+      allowNull: true,
+    },
     isVerified: {
       type: DataTypes.BOOLEAN,
       allowNull: false,

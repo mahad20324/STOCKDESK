@@ -24,7 +24,7 @@ jest.mock('../src/models', () => {
     'Shop', 'User', 'Setting', 'PendingSignup', 'Product', 'Customer', 'Sale', 'SaleItem',
     'Expense', 'Audit', 'DayClosure', 'StockIn', 'StockReconciliation', 'SaleReturn',
     'SaleReturnItem', 'Receipt', 'SubscriptionPayment', 'PaymentRequest', 'PlatformSetting', 'CustomerPrice', 'PlatformMessage',
-    'TillSession', 'TillMovement', 'CreditPayment', 'SupplierPayment', 'Quotation',
+    'TillSession', 'TillMovement', 'CreditPayment', 'SupplierPayment', 'Quotation', 'Organization',
   ];
   const models = Object.fromEntries(names.map((name) => [name, mockModel()]));
 
@@ -44,6 +44,7 @@ jest.mock('../src/models', () => {
       close: jest.fn(),
       fn: jest.fn(),
       col: jest.fn(),
+      literal: jest.fn((sql) => ({ literal: sql })),
       QueryTypes: { SELECT: 'SELECT' },
     },
     initAppData: jest.fn(),
