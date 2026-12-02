@@ -2,10 +2,11 @@
 // due, and when the shop turns read-only. Each notice is sent once: the key of
 // the last one is stored on the shop.
 
-const { Op } = require('sequelize');
-const { Shop, User } = require('../models');
+const { Shop } = require('../models');
 const { getBillingConfig, computeStatus, findPlan } = require('./subscription');
 const { sendBillingEmail } = require('../services/emailService');
+const { quoteShop } = require('./branchPricing');
+const { findBillingContact } = require('./branches');
 
 const INTERVAL_MS = 60 * 60 * 1000;
 const BUCKETS = [1, 3, 7];
@@ -13,10 +14,13 @@ let running = false;
 
 const fmtDate = (d) => new Date(d).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' });
 
-function noticeFor(shop, status, config) {
+// `monthly` is what the shop pays a month after any branch discount; without
+// it the plan's list price is shown.
+function noticeFor(shop, status, config, monthly = null) {
   const day = status.endsAt ? new Date(status.endsAt).toISOString().slice(0, 10) : 'none';
   const plan = findPlan(config, shop.plan || 'starter');
-  const price = plan ? `${config.currency} ${plan.price.toLocaleString('en-US')} a month for ${plan.name}` : '';
+  const perMonth = monthly != null ? monthly : plan?.price;
+  const price = plan ? `${config.currency} ${Number(perMonth).toLocaleString('en-US')} a month for ${plan.name}` : '';
 
   if ((status.state === 'trial' || status.state === 'active') && status.daysLeft != null && status.daysLeft > 0) {
     const bucket = BUCKETS.find((b) => status.daysLeft <= b);
@@ -29,7 +33,7 @@ function noticeFor(shop, status, config) {
       heading: trial ? `Your free trial ends ${when}` : `Time to renew ${shop.name}`,
       lines: [
         trial
-          ? `Your free month of StockDesk for ${shop.name} ends on ${fmtDate(status.endsAt)}.`
+          ? `Your free trial of StockDesk for ${shop.name} ends on ${fmtDate(status.endsAt)}.`
           : `${shop.name} is paid up until ${fmtDate(status.endsAt)}.`,
         `To keep selling without a break, choose a plan and pay with MTN Mobile Money or Airtel Money${price ? ` (${price})` : ''}.`,
         'Open Billing in StockDesk, send the payment, and enter the transaction ID. We confirm within a few hours.',
@@ -72,16 +76,20 @@ async function runBillingReminders(now = new Date()) {
     const config = await getBillingConfig({ fresh: true });
     const shops = await Shop.findAll({
       where: { isActive: true },
-      attributes: ['id', 'name', 'plan', 'trialEndsAt', 'paidUntil', 'lastBillingNotice'],
+      attributes: ['id', 'name', 'plan', 'trialEndsAt', 'paidUntil', 'lastBillingNotice', 'organizationId'],
     });
     for (const shop of shops) {
-      const notice = noticeFor(shop, computeStatus(shop, config, now), config);
+      const status = computeStatus(shop, config, now);
+      if (!noticeFor(shop, status, config)) continue;
+      let monthly = null;
+      if (shop.organizationId) {
+        monthly = await quoteShop({ shop, planKey: findPlan(config, shop.plan) ? shop.plan : 'starter', months: 1, config })
+          .then((q) => q.monthly)
+          .catch(() => null);
+      }
+      const notice = noticeFor(shop, status, config, monthly);
       if (!notice || notice.key === shop.lastBillingNotice) continue;
-      const owner = await User.findOne({
-        where: { shopId: shop.id, role: 'Admin', email: { [Op.ne]: null } },
-        attributes: ['email', 'name', 'username'],
-        order: [['createdAt', 'ASC']],
-      });
+      const owner = await findBillingContact(shop.id);
       if (!owner?.email) continue;
       try {
         await sendBillingEmail(owner.email, { name: owner.name || owner.username, ...notice });

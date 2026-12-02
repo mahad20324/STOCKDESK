@@ -13,6 +13,9 @@ const DEFAULT_CONFIG = {
   trialDays: 30,
   // Free days for a branch an owner adds to an existing business.
   branchTrialDays: 14,
+  // Off the plan price for every branch of a business except the one on the
+  // most expensive plan (utils/branchPricing.js).
+  branchDiscountPercent: 25,
   graceDays: 7,
   currency: 'UGX',
   plans: [
@@ -63,6 +66,7 @@ async function saveBillingConfig(input) {
   const int = (v, min, max) => Math.min(max, Math.max(min, Math.round(Number(v))));
 
   if (input.trialDays != null && Number.isFinite(Number(input.trialDays))) next.trialDays = int(input.trialDays, 0, 365);
+  if (input.branchDiscountPercent != null && Number.isFinite(Number(input.branchDiscountPercent))) next.branchDiscountPercent = int(input.branchDiscountPercent, 0, 90);
   if (input.branchTrialDays != null && Number.isFinite(Number(input.branchTrialDays))) next.branchTrialDays = int(input.branchTrialDays, 0, 90);
   if (input.graceDays != null && Number.isFinite(Number(input.graceDays))) next.graceDays = int(input.graceDays, 0, 60);
   if (input.payTo && typeof input.payTo === 'object') {
@@ -88,8 +92,8 @@ async function saveBillingConfig(input) {
   }
 
   const { PlatformSetting } = getModels();
-  const { plans, trialDays, branchTrialDays, graceDays, payTo, supportWhatsapp } = next;
-  await PlatformSetting.upsert({ key: 'billing', value: { plans, trialDays, branchTrialDays, graceDays, payTo, supportWhatsapp } });
+  const { plans, trialDays, branchTrialDays, branchDiscountPercent, graceDays, payTo, supportWhatsapp } = next;
+  await PlatformSetting.upsert({ key: 'billing', value: { plans, trialDays, branchTrialDays, branchDiscountPercent, graceDays, payTo, supportWhatsapp } });
   cache = null;
   return getBillingConfig({ fresh: true });
 }

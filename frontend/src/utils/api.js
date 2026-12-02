@@ -191,6 +191,7 @@ export const switchBranch = (shopId) => request('/branches/switch', { method: 'P
 // Subscription billing (shop side)
 export const fetchBillingStatus = () => request('/billing/status');
 export const fetchBillingPayments = () => request('/billing/payments');
+export const quoteBilling = (payload) => request('/billing/quote', { method: 'POST', body: JSON.stringify(payload) });
 export const submitBillingPayment = (payload) => request('/billing/payments', { method: 'POST', body: JSON.stringify(payload) });
 export const updateBillingProfile = (payload) => request('/billing/profile', { method: 'PUT', body: JSON.stringify(payload) });
 

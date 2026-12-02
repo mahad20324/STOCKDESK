@@ -145,6 +145,24 @@ const cleanText = (value, max) => {
   return text || null;
 };
 
+// Who StockDesk emails about a shop's account: its owner (first Admin). A
+// branch the owner opened has a login without an email (emails are unique),
+// so fall back to the email on the owner's login in another branch.
+async function findBillingContact(shopId, { attributes = ['id', 'name', 'username', 'email', 'isVerified', 'ownerOrgId'] } = {}) {
+  const { User } = getModels();
+  const owner = await User.findOne({ where: { shopId, role: 'Admin' }, attributes, order: [['createdAt', 'ASC']] });
+  if (!owner || owner.email || !owner.ownerOrgId) return owner;
+  const { Op } = require('sequelize');
+  const linked = await User.findOne({
+    where: { ownerOrgId: owner.ownerOrgId, email: { [Op.ne]: null } },
+    attributes: ['email', 'isVerified'],
+    order: [['createdAt', 'ASC']],
+  });
+  if (!linked) return owner;
+  const contact = typeof owner.get === 'function' ? owner.get({ plain: true }) : { ...owner };
+  return { ...contact, email: linked.email, isVerified: linked.isVerified };
+}
+
 // Whether this signed-in user may open a new branch: the business owner, or
 // the owner of a single shop (its first Admin). Branch managers may not.
 async function canAddBranch(user) {
@@ -272,4 +290,5 @@ module.exports = {
   listBranches,
   canAddBranch,
   createBranch,
+  findBillingContact,
 };
