@@ -184,6 +184,7 @@ export const unlinkBranch = (shopId) => request(`/admin/shops/${shopId}/branches
 export const renameOrganization = (id, name) => request(`/admin/organizations/${id}`, { method: 'PUT', body: JSON.stringify({ name }) });
 // Branches of a business, for its owner.
 export const fetchBranches = () => request('/branches');
+export const fetchBranchOverview = (start, end) => request(`/branches/overview?start=${encodeURIComponent(start)}&end=${encodeURIComponent(end)}`);
 export const switchBranch = (shopId) => request('/branches/switch', { method: 'POST', body: JSON.stringify({ shopId }) });
 
 // Subscription billing (shop side)

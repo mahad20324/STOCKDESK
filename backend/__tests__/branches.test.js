@@ -1,4 +1,10 @@
 require('./setup');
+
+jest.mock('../src/utils/businessMetrics', () => ({
+  ...jest.requireActual('../src/utils/businessMetrics'),
+  getMetricsForRange: jest.fn(),
+}));
+
 const bcrypt = require('bcryptjs');
 const request = require('supertest');
 const jwt = require('jsonwebtoken');
@@ -252,5 +258,75 @@ describe('admin branch routes', () => {
       .set('Authorization', `Bearer ${superAdminToken()}`)
       .send({ otherShopId: 20 });
     expect(res.status).toBe(409);
+  });
+});
+
+describe('GET /api/branches/overview', () => {
+  const { getMetricsForRange } = require('../src/utils/businessMetrics');
+  const { Expense, TillSession, Setting, CreditPayment, SupplierPayment, Sale, SaleReturn, TillMovement } = require('../src/models');
+
+  it('is only for business owners', async () => {
+    const res = await request(app).get('/api/branches/overview').set('Authorization', `Bearer ${tokenFor(MANAGER)}`);
+    expect(res.status).toBe(403);
+  });
+
+  it('refuses dates it cannot read, or an end before the start', async () => {
+    const auth = `Bearer ${tokenFor(OWNER_A)}`;
+    expect((await request(app).get('/api/branches/overview?start=01/12/2026').set('Authorization', auth)).status).toBe(400);
+    expect((await request(app).get('/api/branches/overview?start=2026-12-10&end=2026-12-01').set('Authorization', auth)).status).toBe(400);
+    expect((await request(app).get('/api/branches/overview?start=2024-01-01&end=2026-12-01').set('Authorization', auth)).status).toBe(400);
+  });
+
+  it('gives each branch its figures and adds them up', async () => {
+    Organization.findByPk.mockResolvedValue({ id: 7, name: 'Mukwano Stores' });
+    Shop.findAll.mockResolvedValue([
+      { id: 10, name: 'Ntinda', isActive: true },
+      { id: 20, name: 'Wandegeya', isActive: true },
+    ]);
+    Shop.findByPk.mockResolvedValue(null); // subscription status: unknown
+    Setting.findOne.mockResolvedValue({ currency: 'UGX' });
+    getMetricsForRange.mockImplementation(async (shopId) => (shopId === 10
+      ? { netSales: 100000, grossProfit: 30000, orderCount: 12, itemsSold: 40, refundTotal: 0 }
+      : { netSales: 50000, grossProfit: 20000, orderCount: 5, itemsSold: 9, refundTotal: 1000 }));
+    Expense.sum = jest.fn(async (column, { where }) => (where.shopId === 10 && !where.method ? '5000' : null));
+    CreditPayment.sum = jest.fn().mockResolvedValue(null);
+    SupplierPayment.sum = jest.fn().mockResolvedValue(null);
+    Sale.findAll.mockResolvedValue([]);
+    SaleReturn.findAll.mockResolvedValue([]);
+    TillMovement.findAll.mockResolvedValue([]);
+    TillSession.findOne.mockImplementation(async ({ where }) => (where.shopId === 20 ? { id: 3, shopId: 20, openedAt: new Date(), openingFloat: '20000' } : null));
+    sequelize.query.mockImplementation(async (sql, { replacements } = {}) => {
+      if (/FROM "products"/.test(sql)) {
+        return [replacements.shopId === 10
+          ? { products: 30, units: 500, costValue: 400000, retailValue: 600000, lowStock: 2, outOfStock: 1 }
+          : { products: 10, units: 100, costValue: 90000, retailValue: 120000, lowStock: 0, outOfStock: 3 }];
+      }
+      if (/"balanceDue" > 0/.test(sql)) return [{ owed: replacements.shopId === 10 ? 70000 : 0, customers: replacements.shopId === 10 ? 2 : 0 }];
+      return [];
+    });
+
+    const res = await request(app)
+      .get('/api/branches/overview?start=2026-12-01&end=2026-12-02')
+      .set('Authorization', `Bearer ${tokenFor(OWNER_A)}`);
+    sequelize.query.mockReset();
+    sequelize.query.mockResolvedValue([]);
+
+    expect(res.status).toBe(200);
+    expect(Shop.findAll.mock.calls[0][0].where).toEqual({ organizationId: 7 });
+    const [ntinda, wandegeya] = res.body.branches;
+    expect(ntinda).toMatchObject({ id: 10, current: true, sales: { net: 100000, orders: 12 }, grossProfit: 30000, expenses: 5000, netProfit: 25000, owed: { amount: 70000, customers: 2 }, till: { open: false } });
+    expect(wandegeya).toMatchObject({ id: 20, current: false, expenses: 0, netProfit: 20000, till: { open: true, expectedCash: 20000 } });
+    expect(wandegeya.trend).toHaveLength(7);
+    expect(res.body.totals).toMatchObject({
+      sales: { net: 150000, orders: 17, items: 49 },
+      grossProfit: 50000,
+      expenses: 5000,
+      netProfit: 45000,
+      stock: { costValue: 490000, retailValue: 720000, lowStock: 2, outOfStock: 4 },
+      owed: { amount: 70000 },
+      till: { open: 1 },
+    });
+    expect(res.body.currency).toBe('UGX');
+    expect(res.body.mixedCurrency).toBe(false);
   });
 });

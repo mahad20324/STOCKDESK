@@ -22,6 +22,7 @@ const pageTitles = {
   '/app/returns': 'Returns',
   '/app/till': 'Till',
   '/app/quotes': 'Quotes',
+  '/app/branches': 'All branches',
   '/app/audit-logs': 'Activity log',
   '/app/stock-reconciliation': 'Stock count',
 };
